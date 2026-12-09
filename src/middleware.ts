@@ -42,6 +42,8 @@ export async function middleware(request: NextRequest) {
   return response
 }
 
+// manifest.json must stay public: browsers fetch it without cookies, so an auth
+// redirect would hand them the login page and the app would install with no icon.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|manifest.json|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
 }

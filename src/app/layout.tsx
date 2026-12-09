@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   title: 'Rep Tracker',
   description: 'Acompanhe seus treinos e evolução',
   manifest: '/manifest.json',
+  icons: {
+    apple: '/apple-touch-icon.png',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
