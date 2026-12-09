@@ -48,6 +48,10 @@ Named workout plans created by the user.
 | `id` | uuid PK | |
 | `user_id` | uuid FK | → `auth.users.id` |
 | `name` | text | |
+| `is_circuit` | boolean | default `false`; `false` = Padrão (block by block), `true` = Circuito (one set of each block per round) |
+| `inter_exercise_rest_seconds` | int | nullable; Padrão only — rest after a block's last set when another block follows |
+| `round_rest_seconds` | int | nullable; Circuito only — rest between rounds |
+| `circuit_rest_seconds` | int | nullable; Circuito only — shared rest between exercises within a round, used instead of each block's `rest_seconds` |
 | `archived_at` | timestamptz | null = active; set to archive instead of deleting |
 | `created_at` | timestamptz | |
 
@@ -55,21 +59,27 @@ Named workout plans created by the user.
 
 ### `routine_exercises`
 
-Exercises assigned to a routine with targets and display order.
+The exercise blocks of a routine, stored as **one row per set** (since migration 012). All rows of a block share a `block_id`, which lets each set use a different variant of the same class. A bi-set block adds a second row per set (`superset_position = 1`) for the paired exercise.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | uuid PK | |
 | `routine_id` | uuid FK | → `routines.id` |
-| `exercise_id` | uuid FK | → `exercises.id` |
-| `sets` | int | default 3 |
-| `target_reps` | int | default 10 |
+| `block_id` | uuid | groups the rows of one block; NULL on legacy block-level rows |
+| `set_number` | int | 1-based set within the block; NULL on legacy block-level rows |
+| `superset_position` | smallint | default 0; `0` = main exercise, `1` = bi-set secondary, paired with the main row of the same `set_number` |
+| `exercise_class_id` | uuid FK | → `exercise_classes.id`; the class of this row's exercise |
+| `exercise_id` | uuid FK | → `exercises.id`; the variant for this set |
+| `sets` | int | default 3; the block's set count, repeated on every row |
+| `target_reps` | int | default 10; each side of a bi-set has its own |
 | `target_seconds` | int | nullable; used when `exercise_classes.is_timed = true` |
-| `rest_seconds` | int | nullable; rest duration after each set |
-| `display_order` | int | default 0 |
+| `rest_seconds` | int | nullable; rest after each set (after the pair, for a bi-set) |
+| `display_order` | int | default 0; same on every row of a block |
 | `deleted_at` | timestamptz | nullable; soft-delete — never hard-delete this table |
 
-**Important:** rows are soft-deleted by setting `deleted_at`. Active queries filter `.is('deleted_at', null)`. This preserves the FK from `workout_sets` so exercise names remain visible in the calendar history.
+Play order is blocks by `display_order`, then `(set_number, superset_position)` within a block. Bi-sets are Padrão only.
+
+**Important:** rows are soft-deleted by setting `deleted_at`. Active queries filter `.is('deleted_at', null)` and `.not('set_number', 'is', null)`, which skips the legacy block-level rows that migration 012 replaced. Soft-deleting preserves the FK from `workout_sets`, so exercise names remain visible in the calendar history.
 
 ---
 
@@ -158,6 +168,10 @@ Unique constraint: `(user_id, achievement_id)` — prevents duplicates on concur
 | `008_preserve_workout_history.sql` | Changes `routine_exercise_id` FK in workout_sets to ON DELETE SET NULL (was CASCADE). |
 | `009_soft_delete_routine_exercises.sql` | Adds `deleted_at` (timestamptz, nullable) to routine_exercises. |
 | `010_achievements.sql` | Creates user_achievements table with RLS. |
+| `011_circuit_mode.sql` | Adds `is_circuit` (boolean, default false) to routines. |
+| `012_per_set_variants.sql` | Restructures routine_exercises to one row per set: adds `set_number`, `block_id` and `exercise_class_id`. Backfills by expanding each block-level row into per-set rows (the old row's id becomes the `block_id`), re-points `workout_sets.routine_exercise_id` to the new rows, then soft-deletes the old rows. |
+| `013_rest_timers.sql` | Adds `inter_exercise_rest_seconds`, `round_rest_seconds` and `circuit_rest_seconds` (int, nullable) to routines. |
+| `014_bisets.sql` | Adds `superset_position` (smallint, default 0) to routine_exercises for bi-sets. |
 
 ---
 

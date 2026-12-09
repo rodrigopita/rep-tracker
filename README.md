@@ -81,7 +81,7 @@ A personal fitness tracker for logging bodyweight workouts, tracking progress ov
 
 4. **Run the database migrations:**
 
-   In the [Supabase SQL editor](https://supabase.com/dashboard), run each file in `supabase/migrations/` in order (`001` → `010`), or use the Supabase CLI:
+   In the [Supabase SQL editor](https://supabase.com/dashboard), run every file in `supabase/migrations/` in filename order, or apply them all with the Supabase CLI:
 
    ```bash
    supabase db push
