@@ -98,13 +98,19 @@ export type WorkoutSessionWithRoutine = WorkoutSession & {
   routines: Routine
 }
 
-export type CalendarSession = WorkoutSession & {
-  routines: Routine
-  workout_sets: Array<WorkoutSet & {
-    routine_exercises: (RoutineExercise & {
-      exercises: Exercise & { exercise_classes: { name: string; is_timed: boolean } }
-    }) | null
-  }>
+/** A finished session as the calendar shows it. */
+export type CalendarSession = Pick<WorkoutSession, 'id' | 'date'> & {
+  routines: Pick<Routine, 'name'>
+  workout_sets: Array<
+    Pick<WorkoutSet, 'id' | 'routine_exercise_id' | 'set_number' | 'actual_reps' | 'weight_kg' | 'completed'> & {
+      /** Null when the routine exercise is gone. */
+      routine_exercises:
+        | (Pick<RoutineExercise, 'display_order' | 'superset_position' | 'block_id'> & {
+            exercises: Pick<Exercise, 'variant'> & { exercise_classes: { name: string; is_timed: boolean } }
+          })
+        | null
+    }
+  >
 }
 
 /** "Flexão — Diamante" */
