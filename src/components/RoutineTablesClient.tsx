@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { Download, ChevronLeft } from 'lucide-react'
+import { today } from '@/lib/domain/clock'
 
 // ── Shared shapes (built server-side, passed as plain data) ─────────────────────
 
@@ -100,10 +101,6 @@ function slugify(name: string): string {
   )
 }
 
-function todayStr(): string {
-  return new Date().toISOString().split('T')[0]
-}
-
 function rowLabel(row: ExerciseRow): string {
   return row.variant && row.variant !== row.className ? `${row.className} · ${row.variant}` : row.className
 }
@@ -154,7 +151,7 @@ export default function RoutineTablesClient({ tables }: Props) {
         }
       }
     }
-    downloadCsv(`${slugify(table.name)}-${todayStr()}.csv`, out)
+    downloadCsv(`${slugify(table.name)}-${today()}.csv`, out)
   }
 
   return (

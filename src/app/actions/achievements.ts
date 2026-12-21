@@ -2,7 +2,7 @@
 
 import { supabaseServer } from '@/lib/supabase-server'
 import { ACHIEVEMENT_DEFS, EXERCISE_TIERS, type AchievementKey, type AchievementDef } from '@/lib/achievements'
-import { computeMaxStreak } from '@/lib/utils'
+import { computeMaxStreak } from '@/lib/domain/streak'
 
 type EarnedCandidate = {
   achievement_key: AchievementKey

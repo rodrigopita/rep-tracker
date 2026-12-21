@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import { todayBRT } from '@/lib/utils'
+import { today } from '@/lib/domain/clock'
 import type { Routine, RoutinePeriod, WorkoutSession } from '@/lib/types'
 import { routineMode } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -34,7 +34,7 @@ export default function HomeClient({ routines, activeSessions, periods, sessionC
     const { data: { user } } = await supabase.auth.getUser()
     const { data, error } = await supabase
       .from('workout_sessions')
-      .insert({ routine_id: routineId, date: todayBRT(), user_id: user?.id })
+      .insert({ routine_id: routineId, date: today(), user_id: user?.id })
       .select()
       .single()
 

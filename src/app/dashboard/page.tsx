@@ -2,7 +2,8 @@ import { supabaseServer } from '@/lib/supabase-server'
 import DashboardClient from '@/components/DashboardClient'
 import type { ExerciseWithClass, WorkoutSession, WorkoutSet } from '@/lib/types'
 import { exerciseLabel } from '@/lib/types'
-import { computeCurrentStreak } from '@/lib/utils'
+import { addDays, startOfWeek, today } from '@/lib/domain/clock'
+import { computeCurrentStreak } from '@/lib/domain/streak'
 import type { UserAchievement } from '@/lib/achievements'
 
 function formatMin(min: number): string {
@@ -92,8 +93,6 @@ export default async function DashboardPage() {
   const mostTrainedEx = exercises.find((e) => e.id === mostTrainedId)
   const mostTrained = mostTrainedEx ? exerciseLabel(mostTrainedEx) : '—'
 
-  const now = new Date()
-
   // Streak
   const sessionDatesUniq = [...new Set(completedSessions.map((s) => s.date))]
   const streak = computeCurrentStreak(sessionDatesUniq)
@@ -117,18 +116,12 @@ export default async function DashboardPage() {
   // Workouts per week — last 12 weeks (Sun–Sat)
   const weeklyData = (() => {
     const result: { week: string; count: number }[] = []
-    const dow = now.getDay() // 0 = Sun
-    const thisSunday = new Date(now)
-    thisSunday.setDate(now.getDate() - dow)
+    const thisSunday = startOfWeek(today())
     for (let i = 11; i >= 0; i--) {
-      const sunday = new Date(thisSunday)
-      sunday.setDate(thisSunday.getDate() - i * 7)
-      const nextSunday = new Date(sunday)
-      nextSunday.setDate(sunday.getDate() + 7)
-      const sundayStr = sunday.toISOString().split('T')[0]
-      const nextStr = nextSunday.toISOString().split('T')[0]
-      const label = sunday.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
-      const count = completedSessions.filter((s) => s.date >= sundayStr && s.date < nextStr).length
+      const sunday = addDays(thisSunday, -i * 7)
+      const nextSunday = addDays(sunday, 7)
+      const label = new Date(sunday + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+      const count = completedSessions.filter((s) => s.date >= sunday && s.date < nextSunday).length
       result.push({ week: label, count })
     }
     return result
