@@ -22,6 +22,9 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { CheckCircle2 } from 'lucide-react'
 import { checkAndUnlockAchievements } from '@/app/actions/achievements'
+import { ACHIEVEMENT_DEFS } from '@/lib/achievements'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
 
 type Props = {
   session: WorkoutSessionWithRoutine
@@ -230,13 +233,25 @@ export default function WorkoutClient({ session, initialSets }: Props) {
     })
     setFinishing(false)
 
-    const unlocked = await checkAndUnlockAchievements()
-    for (const achievement of unlocked) {
-      toast.success(`Conquista desbloqueada: ${achievement.title}`, {
-        description: achievement.description(achievement.metadata),
-        duration: 6000,
-      })
+    // The workout is already saved. The check reads the whole history, so a later one
+    // picks up anything missed here.
+    const checkAchievements = async () => {
+      const unlocked = await attempt(checkAndUnlockAchievements())
+      if (!unlocked.ok) {
+        toastFailure('As conquistas serão verificadas no próximo treino', unlocked.code, {
+          retry: () => void checkAchievements(),
+        })
+        return
+      }
+      for (const { achievement_key, metadata } of unlocked.data) {
+        const def = ACHIEVEMENT_DEFS[achievement_key]
+        toast.success(`Conquista desbloqueada: ${def.title}`, {
+          description: def.description(metadata),
+          duration: 6000,
+        })
+      }
     }
+    await checkAchievements()
   }
 
   const isCircuit = !!session.routines?.is_circuit
