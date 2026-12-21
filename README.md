@@ -79,13 +79,9 @@ A personal fitness tracker for logging bodyweight workouts, tracking progress ov
    ADMIN_USER_ID=your-supabase-user-uuid   # optional — enables exercise library admin controls
    ```
 
-4. **Run the database migrations:**
+4. **Set up the database schema:**
 
-   In the [Supabase SQL editor](https://supabase.com/dashboard), run every file in `supabase/migrations/` in filename order, or apply them all with the Supabase CLI:
-
-   ```bash
-   supabase db push
-   ```
+   In the [Supabase SQL editor](https://supabase.com/dashboard), run every file in `supabase/migrations/` in filename order. That schema is frozen; new migrations live in `db/migrations/` and target the database that will replace it.
 
 5. **Start the development server:**
 

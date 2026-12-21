@@ -13,6 +13,10 @@ active workout with rest timers, calendar, dashboard and achievements.
   (first run: `npx playwright install chromium webkit`)
 - `npm run build`: production build (needs `NEXT_PUBLIC_SUPABASE_URL` and
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
+- `npm run db:migrate`: applies `db/migrations` to `DATABASE_URL_UNPOOLED`
+  (skips when unset, refuses Supabase). `vercel-build` runs it before the build.
+- `npm run db:types`: regenerates `src/lib/db/types.ts` after a migration;
+  `npm run db:types:check` fails on drift (runs in CI, needs no database)
 
 ## Conventions
 
@@ -20,6 +24,9 @@ active workout with rest timers, calendar, dashboard and achievements.
 - Run `npm test` before committing.
 - Unit tests sit next to the source as `*.test.ts(x)`. E2E specs live in `e2e/`.
 - `routine_exercises` are soft-deleted. Never hard-delete them.
+- Migrations are plain SQL in `db/migrations`, named `YYYYMMDDHHMMSS_name.sql`.
+  `supabase/` is frozen history.
+- Database tests use `createTestDb()` from `src/lib/db/test-db.ts`.
 
 ## Locked stack
 

@@ -60,6 +60,10 @@ jobs:
         if: steps.setup.outputs.code == 'true'
         run: npm test
 
+      - name: Database types are up to date
+        if: steps.setup.outputs.code == 'true'
+        run: npm run db:types:check
+
   build:
     name: Build & type-check
     runs-on: ubuntu-latest
