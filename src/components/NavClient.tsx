@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import { devSignOut } from '@/app/actions/dev-auth'
-import { supabase } from '@/lib/supabase'
+import { supabaseAuth } from '@/lib/supabase'
 import { LogOut, Sun, Moon, Home, Dumbbell, CalendarDays, LayoutDashboard, BookOpen, ShieldCheck } from 'lucide-react'
 
 const tabs = [
@@ -37,7 +37,7 @@ export default function NavClient({ userEmail, displayName, isAdmin, devAuth }: 
 
   async function logout() {
     if (devAuth) return devSignOut()
-    await supabase.auth.signOut()
+    await supabaseAuth.signOut()
     router.push('/login')
     router.refresh()
   }

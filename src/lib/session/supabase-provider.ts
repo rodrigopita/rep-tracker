@@ -1,11 +1,11 @@
 import 'server-only'
-import { supabaseServer } from '@/lib/supabase-server'
+import { supabaseServerAuth } from '@/lib/supabase-server'
 import type { SessionProvider } from './types'
 
 // No app_users lookup: until cutover the database is Supabase's, which lacks that table.
 export const supabaseProvider: SessionProvider = async () => {
-  const db = await supabaseServer()
-  const { data: { user } } = await db.auth.getUser()
+  const auth = await supabaseServerAuth()
+  const { data: { user } } = await auth.getUser()
   if (!user) return null
 
   return {

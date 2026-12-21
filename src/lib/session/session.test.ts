@@ -9,8 +9,8 @@ const jar = vi.hoisted(() => new Set<string>())
 const supabaseUser = vi.hoisted(() => ({ current: null as object | null }))
 vi.mock('next/headers', () => ({ cookies: async () => ({ has: (n: string) => jar.has(n) }) }))
 vi.mock('@/lib/supabase-server', () => ({
-  supabaseServer: async () => ({
-    auth: { getUser: async () => ({ data: { user: supabaseUser.current } }) },
+  supabaseServerAuth: async () => ({
+    getUser: async () => ({ data: { user: supabaseUser.current } }),
   }),
 }))
 

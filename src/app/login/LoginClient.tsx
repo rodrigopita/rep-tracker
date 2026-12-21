@@ -1,12 +1,12 @@
 'use client'
 
 import { devSignIn } from '@/app/actions/dev-auth'
-import { supabase } from '@/lib/supabase'
+import { supabaseAuth } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 
 export default function LoginClient({ devAuth }: { devAuth: boolean }) {
   async function handleGoogle() {
-    await supabase.auth.signInWithOAuth({
+    await supabaseAuth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
