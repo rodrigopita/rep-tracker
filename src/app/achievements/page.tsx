@@ -2,6 +2,7 @@ import { supabaseServer } from '@/lib/supabase-server'
 import { ACHIEVEMENT_DEFS, EXERCISE_TIERS, type AchievementKey, type UserAchievement } from '@/lib/achievements'
 import { Card, CardContent } from '@/components/ui/card'
 import { Medal, Star, Trophy, Crown, Target, Dumbbell, Flame, Lock, type LucideProps } from 'lucide-react'
+import { toBrasiliaDate } from '@/lib/domain/clock'
 
 type IconComponent = React.FC<LucideProps>
 const ICON_MAP: Record<string, IconComponent> = {
@@ -76,7 +77,7 @@ export default async function AchievementsPage() {
               const def = ACHIEVEMENT_DEFS[a.achievement_key]
               if (!def) return null
               const Icon = ICON_MAP[def.icon] ?? Medal
-              const dateStr = new Date(a.earned_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+              const dateStr = new Date(toBrasiliaDate(a.earned_at) + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
               return (
                 <Card key={a.id} className="border-primary/20">
                   <CardContent className="py-3 px-4 flex items-center gap-3">
