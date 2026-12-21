@@ -15,6 +15,9 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
     exclude: [...configDefaults.exclude, '.claude/**'],
+    // Starting an in-memory Postgres can pass the 5 s default on a busy machine.
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     setupFiles: ['./vitest.setup.ts'],
   },
 })
