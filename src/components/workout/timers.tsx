@@ -10,7 +10,7 @@ export function getAudioCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null
   try {
     if (!audioCtx) audioCtx = new AudioContext()
-    if (audioCtx.state === 'suspended') audioCtx.resume()
+    if (audioCtx.state === 'suspended') void audioCtx.resume()
     return audioCtx
   } catch {
     return null

@@ -3,7 +3,9 @@
 import { useState, useMemo } from 'react'
 import { Plus, X, Check, Search, Trash2, Timer } from 'lucide-react'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
+import { createClass, createVariant, deleteClass, deleteVariant } from '@/app/actions/exercises'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { ExerciseClassWithVariants as ExerciseClass } from '@/lib/types'
 import { normalize } from '@/lib/utils'
@@ -49,103 +51,86 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
     setNewVariant('')
   }
 
-  async function saveVariant(classId: string) {
-    const variant = newVariant.trim()
+  async function saveVariant(classId: string, variant = newVariant.trim()) {
     if (!variant) return
     setSaving(true)
-    const { data, error } = await supabase
-      .from('exercises')
-      .insert({ class_id: classId, variant })
-      .select('id, variant')
-      .single()
-    if (error) {
-      toast.error('Erro ao adicionar variante.')
-    } else {
-      setClasses((prev) =>
-        prev.map((cls) =>
-          cls.id === classId
-            ? {
-                ...cls,
-                exercises: [...cls.exercises, data]
-                  .sort((a, b) => a.variant.localeCompare(b.variant)),
-              }
-            : cls
-        )
-      )
-      setAddingToClass(null)
-      setNewVariant('')
-      toast.success('Variante adicionada!')
-    }
+    const result = await attempt(createVariant({ classId, variant }))
     setSaving(false)
-  }
-
-  async function deleteClass(classId: string, className: string) {
-    // Delete all variants first, then the class
-    const { error: exError } = await supabase.from('exercises').delete().eq('class_id', classId)
-    if (exError) { toast.error('Erro ao remover exercícios da classe.'); return }
-    const { error } = await supabase.from('exercise_classes').delete().eq('id', classId)
-    if (error) {
-      toast.error('Erro ao remover classe.')
-    } else {
-      setClasses((prev) => prev.filter((cls) => cls.id !== classId))
-      toast.success(`${className} removida.`)
-    }
-  }
-
-  async function deleteVariant(classId: string, exerciseId: string, variant: string) {
-    const { error } = await supabase.from('exercises').delete().eq('id', exerciseId)
-    if (error) {
-      toast.error('Erro ao remover variante.')
-    } else {
-      setClasses((prev) =>
-        prev.map((cls) =>
-          cls.id === classId
-            ? { ...cls, exercises: cls.exercises.filter((e) => e.id !== exerciseId) }
-            : cls
-        )
-      )
-      toast.success(`${variant} removida.`)
-    }
-  }
-
-  async function saveNewClass() {
-    const name = newClassName.trim()
-    const variant = newClassVariant.trim()
-    if (!name || !variant) return
-    setSaving(true)
-
-    const { data: cls, error: clsError } = await supabase
-      .from('exercise_classes')
-      .insert({ name, is_timed: newClassIsTimed })
-      .select('id, name, is_timed')
-      .single()
-    if (clsError) {
-      toast.error('Erro ao criar classe.')
-      setSaving(false)
+    if (!result.ok) {
+      toastFailure('Erro ao adicionar variante.', result.code, {
+        retry: () => void saveVariant(classId, variant),
+      })
       return
     }
-
-    const { data: ex, error: exError } = await supabase
-      .from('exercises')
-      .insert({ class_id: cls.id, variant })
-      .select('id, variant')
-      .single()
-    if (exError) {
-      toast.error('Erro ao criar variante.')
-      setSaving(false)
-      return
-    }
-
     setClasses((prev) =>
-      [...prev, { id: cls.id, name: cls.name, is_timed: cls.is_timed ?? false, exercises: [ex] }]
-        .sort((a, b) => a.name.localeCompare(b.name))
+      prev.map((cls) =>
+        cls.id === classId
+          ? {
+              ...cls,
+              exercises: [...cls.exercises, result.data]
+                .sort((a, b) => a.variant.localeCompare(b.variant)),
+            }
+          : cls
+      )
     )
+    setAddingToClass(null)
+    setNewVariant('')
+    toast.success('Variante adicionada!')
+  }
+
+  async function removeClass(classId: string, className: string) {
+    const result = await attempt(deleteClass(classId))
+    if (!result.ok) {
+      toastFailure('Erro ao remover classe.', result.code, {
+        retry: () => void removeClass(classId, className),
+        conflict: 'Essa classe é usada em um treino.',
+      })
+      return
+    }
+    setClasses((prev) => prev.filter((cls) => cls.id !== classId))
+    toast.success(`${className} removida.`)
+  }
+
+  async function removeVariant(classId: string, exerciseId: string, variant: string) {
+    const result = await attempt(deleteVariant(exerciseId))
+    if (!result.ok) {
+      toastFailure('Erro ao remover variante.', result.code, {
+        retry: () => void removeVariant(classId, exerciseId, variant),
+        conflict: 'Essa variante é usada em um treino.',
+      })
+      return
+    }
+    setClasses((prev) =>
+      prev.map((cls) =>
+        cls.id === classId
+          ? { ...cls, exercises: cls.exercises.filter((e) => e.id !== exerciseId) }
+          : cls
+      )
+    )
+    toast.success(`${variant} removida.`)
+  }
+
+  async function saveNewClass(
+    input = {
+      name: newClassName.trim(),
+      variant: newClassVariant.trim(),
+      isTimed: newClassIsTimed,
+    },
+  ) {
+    if (!input.name || !input.variant) return
+    setSaving(true)
+    const result = await attempt(createClass(input))
+    setSaving(false)
+    if (!result.ok) {
+      toastFailure('Erro ao criar classe.', result.code, { retry: () => void saveNewClass(input) })
+      return
+    }
+    setClasses((prev) => [...prev, result.data].sort((a, b) => a.name.localeCompare(b.name)))
     setShowNewClass(false)
     setNewClassName('')
     setNewClassVariant('')
     setNewClassIsTimed(false)
-    toast.success(`${cls.name} criada!`)
-    setSaving(false)
+    toast.success(`${result.data.name} criada!`)
   }
 
   return (
@@ -210,7 +195,7 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
               onChange={(e) => setNewClassVariant(e.target.value)}
               placeholder="Primeira variante (ex: Individual)"
               className="w-full px-3 py-2 rounded-lg bg-muted border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-              onKeyDown={(e) => e.key === 'Enter' && saveNewClass()}
+              onKeyDown={(e) => e.key === 'Enter' && void saveNewClass()}
             />
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <div
@@ -237,7 +222,7 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
                 <X className="w-3.5 h-3.5" /> Cancelar
               </button>
               <button
-                onClick={saveNewClass}
+                onClick={() => void saveNewClass()}
                 disabled={saving || !newClassName.trim() || !newClassVariant.trim()}
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
               >
@@ -266,7 +251,7 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
               {isAdmin && (
                 deleteMode ? (
                   <button
-                    onClick={() => deleteClass(cls.id, cls.name)}
+                    onClick={() => void removeClass(cls.id, cls.name)}
                     className="text-destructive hover:text-destructive/70 transition-colors"
                     aria-label={`Remover classe ${cls.name}`}
                   >
@@ -296,7 +281,7 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
                   <span>{ex.variant}</span>
                   {isAdmin && deleteMode && (
                     <button
-                      onClick={() => deleteVariant(cls.id, ex.id, ex.variant)}
+                      onClick={() => void removeVariant(cls.id, ex.id, ex.variant)}
                       className="text-destructive hover:text-destructive/70 transition-colors"
                       aria-label={`Remover ${ex.variant}`}
                     >
@@ -316,12 +301,12 @@ export default function LibraryClient({ classes: initialClasses, isAdmin }: Prop
                     className="flex-1 px-3 py-1.5 rounded-lg bg-muted border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
                     autoFocus
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') saveVariant(cls.id)
+                      if (e.key === 'Enter') void saveVariant(cls.id)
                       if (e.key === 'Escape') cancelAddVariant()
                     }}
                   />
                   <button
-                    onClick={() => saveVariant(cls.id)}
+                    onClick={() => void saveVariant(cls.id)}
                     disabled={saving || !newVariant.trim()}
                     className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
                     aria-label="Salvar variante"

@@ -32,6 +32,23 @@ active workout with rest timers, calendar, dashboard and achievements.
   the restricted role `rep_app`. A new table needs grants, policies and an entry
   in `src/lib/db/isolation.test.ts`.
 
+## Reading and writing data
+
+Copy the library: `app/library/page.tsx`, `components/LibraryClient.tsx`,
+`app/actions/exercises.ts`, `lib/services/exercises.ts`.
+
+- Service: `import 'server-only'`, takes `SessionUser | null` and `unknown` input,
+  runs in `asUser` (`lib/services/run.ts`, a `withUser` transaction), validates with
+  Zod, returns `Result` (`lib/result.ts`). Return a failure only before any write.
+- Check ownership and admin in the service: until cutover RLS does not apply.
+- Server page calls the service. Client calls `attempt(action(...))`, and on failure
+  `toastFailure` (`lib/toast-failure.ts`) with a retry, keeping what was typed.
+- Actions only pass `getSessionUser()` and the input to the service.
+- Lint rejects floating promises and unused `Result`s.
+- Env: `DATABASE_URL`, `ADMIN_USER_ID`. Local and E2E sign-in: `DEV_AUTH=1`,
+  `DEV_AUTH_USER_ID`, `DEV_AUTH_EMAIL`, `DEV_AUTH_NAME`, `DEV_AUTH_ADMIN`;
+  a production build also needs `DEV_AUTH_E2E=1`. Refused on Vercel.
+
 ## Locked stack
 
 From issue #35. This is the target; the code still runs on Supabase until the

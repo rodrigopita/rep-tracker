@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
+import { devSignOut } from '@/app/actions/dev-auth'
 import { supabase } from '@/lib/supabase'
 import { LogOut, Sun, Moon, Home, Dumbbell, CalendarDays, LayoutDashboard, BookOpen, ShieldCheck } from 'lucide-react'
 
@@ -19,9 +20,10 @@ type Props = {
   userEmail: string | null
   displayName: string | null
   isAdmin: boolean
+  devAuth: boolean
 }
 
-export default function NavClient({ userEmail, displayName, isAdmin }: Props) {
+export default function NavClient({ userEmail, displayName, isAdmin, devAuth }: Props) {
   const pathname = usePathname()
   const router = useRouter()
   const { resolvedTheme, setTheme } = useTheme()
@@ -34,6 +36,7 @@ export default function NavClient({ userEmail, displayName, isAdmin }: Props) {
   }
 
   async function logout() {
+    if (devAuth) return devSignOut()
     await supabase.auth.signOut()
     router.push('/login')
     router.refresh()

@@ -1,7 +1,27 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { DEV_AUTH_COOKIE, devAuthEnabled } from '@/lib/session/dev-auth'
+
+function redirectFor(request: NextRequest, signedIn: boolean) {
+  const isLoginPage = request.nextUrl.pathname.startsWith('/login')
+  const isAuthCallback = request.nextUrl.pathname.startsWith('/auth/')
+
+  if (!signedIn && !isLoginPage && !isAuthCallback) {
+    return NextResponse.redirect(new URL('/login', request.url))
+  }
+
+  if (signedIn && isLoginPage) {
+    return NextResponse.redirect(new URL('/', request.url))
+  }
+
+  return null
+}
 
 export async function middleware(request: NextRequest) {
+  if (devAuthEnabled()) {
+    return redirectFor(request, request.cookies.has(DEV_AUTH_COOKIE)) ?? NextResponse.next({ request })
+  }
+
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -28,18 +48,7 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  const isLoginPage = request.nextUrl.pathname.startsWith('/login')
-  const isAuthCallback = request.nextUrl.pathname.startsWith('/auth/')
-
-  if (!user && !isLoginPage && !isAuthCallback) {
-    return NextResponse.redirect(new URL('/login', request.url))
-  }
-
-  if (user && isLoginPage) {
-    return NextResponse.redirect(new URL('/', request.url))
-  }
-
-  return response
+  return redirectFor(request, !!user) ?? response
 }
 
 // manifest.json must stay public: browsers fetch it without cookies, so an auth
