@@ -1,27 +1,20 @@
-import { supabaseServer } from '@/lib/supabase-server'
+import { notFound } from 'next/navigation'
 import RoutineForm from '@/components/RoutineForm'
-import type { ExerciseWithClass, RoutineExerciseWithExercise } from '@/lib/types'
+import { getRoutine, listExerciseOptions } from '@/lib/services/routines'
+import { getSessionUser } from '@/lib/session'
+import type { RoutineExerciseWithExercise } from '@/lib/types'
 
 export default async function EditRoutinePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const db = await supabaseServer()
-
-  const [{ data: routine }, { data: reData }, { data: exercisesData }] = await Promise.all([
-    db.from('routines').select('*').eq('id', id).single(),
-    db.from('routine_exercises')
-      .select('*, exercises(*, exercise_classes(*))')
-      .eq('routine_id', id)
-      .is('deleted_at', null)
-      .not('set_number', 'is', null)   // only per-set rows
-      .order('display_order')
-      .order('set_number')
-      .order('superset_position'),
-    db.from('exercises').select('*, exercise_classes(*)').order('exercise_classes(name)'),
-  ])
+  const user = await getSessionUser()
+  const [stored, exercises] = await Promise.all([getRoutine(user, id), listExerciseOptions(user)])
+  if (!stored.ok && (stored.code === 'not_found' || stored.code === 'invalid')) notFound()
+  // Shows error.tsx.
+  if (!stored.ok) throw new Error(`Routine: ${stored.code}`)
+  if (!exercises.ok) throw new Error(`Exercises: ${exercises.code}`)
+  const { routine, rows: rowsTyped } = stored.data
 
   // Group per-set rows by block_id, preserving display_order sort
-  const rowsTyped = (reData ?? []) as RoutineExerciseWithExercise[]
-
   const blockMap = new Map<string, RoutineExerciseWithExercise[]>()
   for (const re of rowsTyped) {
     const key = re.block_id ?? re.id  // block_id always set for per-set rows; fallback is safe
@@ -80,8 +73,9 @@ export default async function EditRoutinePage({ params }: { params: Promise<{ id
       <h1 className="text-2xl font-bold">Editar Treino</h1>
       <RoutineForm
         routineId={id}
-        allExercises={(exercisesData ?? []) as ExerciseWithClass[]}
-        initialData={{ name: routine?.name ?? '', blocks: initialBlocks, isCircuit: routine?.is_circuit ?? false, interExerciseRestSeconds: routine?.inter_exercise_rest_seconds ?? null, roundRestSeconds: routine?.round_rest_seconds ?? null, circuitRestSeconds: routine?.circuit_rest_seconds ?? null }}
+        allExercises={exercises.data}
+        isAdmin={user?.isAdmin ?? false}
+        initialData={{ name: routine.name, blocks: initialBlocks, isCircuit: routine.is_circuit, interExerciseRestSeconds: routine.inter_exercise_rest_seconds, roundRestSeconds: routine.round_rest_seconds, circuitRestSeconds: routine.circuit_rest_seconds }}
       />
     </div>
   )

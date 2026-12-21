@@ -112,6 +112,17 @@ describe('migrated schema', () => {
     expect(await count('exercises', rows.exercise.id)).toBe(0)
   })
 
+  it('refuses to delete an exercise or class that a routine uses', async () => {
+    const rows = await seed('restrict')
+    const constraint = 'routine_exercises_exercise_id_fkey'
+
+    await expect(db.deleteFrom('exercises').where('id', '=', rows.exercise.id).execute())
+      .rejects.toThrow(constraint)
+    await expect(db.deleteFrom('exercise_classes').where('id', '=', rows.klass.id).execute())
+      .rejects.toThrow(constraint)
+    expect(await count('routine_exercises', rows.routineExercise.id)).toBe(1)
+  })
+
   it('keeps a workout set when its routine exercise is deleted', async () => {
     const rows = await seed('set null')
 

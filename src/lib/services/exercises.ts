@@ -93,9 +93,9 @@ export function createVariant(user: SessionUser | null, input: unknown): Promise
   })
 }
 
-// Deleting an exercise cascades to routine_exercises, which would strip names from the
-// history, so anything a routine ever used (soft-deleted rows too) is refused. The row
-// locks keep a routine from picking the exercise up between the check and the delete.
+// An exercise a routine ever used (soft-deleted rows too) is never deleted: history needs
+// its name. The check below can't see other users' rows under row level security; there the
+// ON DELETE RESTRICT constraint fires, which asUser also reports as a conflict.
 
 /** Deletes a class and its variants, unless a routine uses any of them. */
 export function deleteClass(user: SessionUser | null, classId: unknown): Promise<Result> {
