@@ -16,6 +16,7 @@ try {
     db,
     // Must match the runtime parsers in src/lib/db/parsers.ts.
     dialect: new PostgresDialect({ dateParser: 'string', numericParser: 'number' }),
+    typeMapping: { timestamptz: 'string' },
     outFile: fileURLToPath(new URL('../src/lib/db/types.ts', import.meta.url)),
     verify: check,
   })

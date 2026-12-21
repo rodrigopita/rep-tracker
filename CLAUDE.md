@@ -26,7 +26,11 @@ active workout with rest timers, calendar, dashboard and achievements.
 - `routine_exercises` are soft-deleted. Never hard-delete them.
 - Migrations are plain SQL in `db/migrations`, named `YYYYMMDDHHMMSS_name.sql`.
   `supabase/` is frozen history.
-- Database tests use `createTestDb()` from `src/lib/db/test-db.ts`.
+- All database access goes through `@/lib/db` (`withUser`); only `src/lib/db`
+  imports `kysely` or `pg`. Timestamps and dates are strings.
+- Database tests use `createTestDb()` from `src/lib/db/test-db.ts`; they run as
+  the restricted role `rep_app`. A new table needs grants, policies and an entry
+  in `src/lib/db/isolation.test.ts`.
 
 ## Locked stack
 

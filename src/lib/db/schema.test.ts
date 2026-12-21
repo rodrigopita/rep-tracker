@@ -2,18 +2,24 @@
 import { sql, type Kysely } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pgTypes } from './client'
-import { createTestDb } from './test-db'
+import { createTestDb, type TestDb } from './test-db'
 import type { DB } from './types'
 
+let test: TestDb
 let db: Kysely<DB>
+let user: string
+let otherUser: string
 
 beforeAll(async () => {
-  db = await createTestDb()
+  test = await createTestDb()
+  db = test.db
+  user = await test.createUser()
+  otherUser = await test.createUser()
+  // These tests are about the schema, not the policies: run them as the owner.
+  await sql`set role none`.execute(db)
 })
 
-afterAll(() => db.destroy())
-
-const user = '00000000-0000-0000-0000-000000000001'
+afterAll(() => test.destroy())
 
 /** One row in each table, linked to each other. */
 async function seed(name: string) {
@@ -65,10 +71,11 @@ const count = async (table: keyof DB, id: string) =>
   (await db.selectFrom(table).select('id').where('id', '=', id).execute()).length
 
 describe('migrated schema', () => {
-  it('has exactly the eight tables', async () => {
+  it('has exactly these tables', async () => {
     const tables = await db.introspection.getTables()
 
     expect(tables.map((table) => table.name).sort()).toEqual([
+      'app_users',
       'exercise_classes',
       'exercises',
       'routine_exercises',
@@ -118,6 +125,22 @@ describe('migrated schema', () => {
     expect(set.routine_exercise_id).toBeNull()
   })
 
+  it('deletes everything a user owns with the user', async () => {
+    const rows = await seed('leaving')
+
+    await db.deleteFrom('app_users').where('id', '=', user).execute()
+
+    expect(await count('routines', rows.routine.id)).toBe(0)
+    expect(await count('workout_sessions', rows.session.id)).toBe(0)
+    user = (
+      await db
+        .insertInto('app_users')
+        .values({ email: 'back@example.com', display_name: 'Back' })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    ).id
+  })
+
   it('awards an achievement once per user', async () => {
     const award = (user_id: string) =>
       db
@@ -126,14 +149,14 @@ describe('migrated schema', () => {
         .execute()
 
     await award(user)
-    await award('00000000-0000-0000-0000-000000000002')
+    await award(otherUser)
 
     await expect(award(user)).rejects.toThrow('user_achievements_user_id_achievement_id_key')
   })
 })
 
 describe('runtime types', () => {
-  it('returns dates as strings, numerics as numbers and timestamps as Dates', async () => {
+  it('returns dates and timestamps as strings and numerics as numbers', async () => {
     const rows = await seed('types')
 
     const row = await db
@@ -145,7 +168,7 @@ describe('runtime types', () => {
 
     expect(row.date).toBe('2026-03-01')
     expect(row.weight_kg).toBe(12.5)
-    expect(row.created_at).toBeInstanceOf(Date)
+    expect(row.created_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
     expect((await sql<{ n: string }>`select count(*) as n from routines`.execute(db)).rows[0].n)
       .toBeTypeOf('string')
   })
@@ -154,6 +177,8 @@ describe('runtime types', () => {
     expect(pgTypes.getTypeParser(1082, 'text')('2026-03-01')).toBe('2026-03-01')
     expect(pgTypes.getTypeParser(1700, 'text')('12.5')).toBe(12.5)
     expect(pgTypes.getTypeParser(20, 'text')('7')).toBe('7')
-    expect(pgTypes.getTypeParser(1184, 'text')('2026-03-01 10:00:00+00')).toBeInstanceOf(Date)
+    expect(pgTypes.getTypeParser(1184, 'text')('2026-03-01 10:00:00.5-03')).toBe(
+      '2026-03-01T13:00:00.500Z',
+    )
   })
 })
