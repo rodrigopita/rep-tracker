@@ -85,3 +85,4 @@ workout on Neon, only roll forward.
 
 | Date | Branch | Import | Parity (rows per table) | Smoke | Decision and notes |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-21 | `dev` (rehearsal) | Committed, 3 seconds | All 8 tables ok: 17 classes, 60 exercises, 8 routines, 181 routine exercises, 1 period, 1 achievement, 124 sessions, 2916 sets | Pending: the app does not read from Postgres yet | A second import was refused because the target had data. TLS to Supabase verified with its CA |
