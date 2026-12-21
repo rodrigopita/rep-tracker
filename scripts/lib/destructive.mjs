@@ -2,6 +2,7 @@
 // Imports nothing from src. `db` is anything with query(text, params): a pg Client or PGlite.
 import { createInterface } from 'node:readline'
 import pg from 'pg'
+import { connectionOptions } from '../../db/connection.mjs'
 import { describeTarget, redact, Refusal } from './import-guards.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -158,7 +159,7 @@ export async function main(name, operation) {
   let client
   try {
     const target = describeTarget(url, variable)
-    client = new pg.Client({ connectionString: url })
+    client = new pg.Client(connectionOptions(url))
     // A dropped connection also rejects the pending query, which reports it.
     client.on('error', () => {})
     await client.connect()

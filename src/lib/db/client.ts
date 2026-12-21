@@ -1,6 +1,7 @@
 import { attachDatabasePool } from '@vercel/functions'
 import { Kysely, PostgresDialect } from 'kysely'
 import pg from 'pg'
+import { connectionOptions } from '../../../db/connection.mjs'
 import { typeParsers } from './parsers'
 import type { DB } from './types'
 
@@ -17,7 +18,7 @@ function createSharedDb() {
   if (!connectionString) throw new Error('DATABASE_URL is not set')
 
   const pool = new pg.Pool({
-    connectionString,
+    ...connectionOptions(connectionString),
     types: pgTypes,
     max: 5,
     connectionTimeoutMillis: 5000,
