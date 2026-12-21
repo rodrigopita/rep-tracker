@@ -12,10 +12,13 @@
     "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
     "db:types": "node scripts/db-types.mjs",
     "db:types:check": "node scripts/db-types.mjs --check",
+    "db:import": "node --env-file-if-exists=.env.local scripts/db-import.mjs",
+    "db:parity": "node --env-file-if-exists=.env.local scripts/db-parity.mjs",
     "db:reset": "node --env-file=.env.local scripts/reset-training-data.mjs",
     "db:delete-archived": "node --env-file=.env.local scripts/delete-archived-routines.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:import": "node scripts/db-import.integration.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {
