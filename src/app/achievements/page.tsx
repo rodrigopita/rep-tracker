@@ -3,6 +3,7 @@ import { ACHIEVEMENT_DEFS, EXERCISE_TIERS, type AchievementKey, type UserAchieve
 import { Card, CardContent } from '@/components/ui/card'
 import { Medal, Star, Trophy, Crown, Target, Dumbbell, Flame, Lock, type LucideProps } from 'lucide-react'
 import { toBrasiliaDate } from '@/lib/domain/clock'
+import { sessionsPerClass, type ClassSet } from '@/lib/domain/achievements'
 
 type IconComponent = React.FC<LucideProps>
 const ICON_MAP: Record<string, IconComponent> = {
@@ -34,22 +35,20 @@ export default async function AchievementsPage() {
   const achievements = (achievementsData ?? []) as UserAchievement[]
   const earnedById = new Map(achievements.map((a) => [a.achievement_id, a]))
 
-  // Compute distinct set count per exercise class
-  const sessionSets = new Map<string, Set<string>>()
-  for (const row of classSessions ?? []) {
+  // Distinct sessions per exercise class
+  const sets: ClassSet[] = (classSessions ?? []).flatMap((row) => {
     const re = row.routine_exercises as unknown as {
       exercises: { exercise_classes: { id: string; name: string } }
     }
     const cls = re?.exercises?.exercise_classes
-    if (!cls) continue
-    if (!sessionSets.has(cls.id)) sessionSets.set(cls.id, new Set())
-    sessionSets.get(cls.id)!.add(row.session_id)
-  }
+    return cls ? [{ session_id: row.session_id, class_id: cls.id, class_name: cls.name }] : []
+  })
+  const perClass = sessionsPerClass(sets)
 
   // Build locked exercise milestone rows: all classes × all tiers not yet earned
   const lockedExerciseRows: { classId: string; className: string; key: AchievementKey; threshold: number; current: number }[] = []
   for (const cls of allClasses ?? []) {
-    const current = sessionSets.get(cls.id)?.size ?? 0
+    const current = perClass.get(cls.id)?.count ?? 0
     for (const { key, threshold } of EXERCISE_TIERS) {
       const achievementId = `${key}:${cls.id}`
       if (!earnedById.has(achievementId)) {

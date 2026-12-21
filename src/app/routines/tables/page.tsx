@@ -1,4 +1,5 @@
 import { supabaseServer } from '@/lib/supabase-server'
+import { sessionDurationMs } from '@/lib/domain/stats'
 import RoutineTablesClient, { type RoutineTable, type ExerciseRow, type SessionCol, type GridCell } from '@/components/RoutineTablesClient'
 
 type FetchedSet = {
@@ -71,9 +72,6 @@ export default async function TablesPage() {
     const sessionCols: SessionCol[] = []
 
     for (const session of rSessions) {
-      let minStart: number | null = null
-      let maxEnd: number | null = null
-
       // group this session's sets by row key
       const bySet = new Map<string, { setNumber: number; value: number; weight: number | null; dur: number | null }[]>()
       for (const set of session.workout_sets) {
@@ -106,15 +104,6 @@ export default async function TablesPage() {
             : null
         if (!bySet.has(rowKey)) bySet.set(rowKey, [])
         bySet.get(rowKey)!.push({ setNumber: set.set_number, value, weight: set.weight_kg, dur })
-
-        if (set.started_at) {
-          const t = new Date(set.started_at).getTime()
-          if (minStart === null || t < minStart) minStart = t
-        }
-        if (set.completed_at) {
-          const t = new Date(set.completed_at).getTime()
-          if (maxEnd === null || t > maxEnd) maxEnd = t
-        }
       }
 
       for (const [rowKey, list] of bySet) {
@@ -128,8 +117,8 @@ export default async function TablesPage() {
         }
       }
 
-      const durationSec =
-        minStart !== null && maxEnd !== null && maxEnd > minStart ? Math.round((maxEnd - minStart) / 1000) : null
+      const durationMs = sessionDurationMs(session.workout_sets)
+      const durationSec = durationMs === null ? null : Math.round(durationMs / 1000)
       sessionCols.push({ sessionId: session.id, date: session.date, durationSec })
     }
 
