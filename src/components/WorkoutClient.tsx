@@ -1,9 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
+import { finishSession } from '@/app/actions/sessions'
+import { sessionDurationMs } from '@/lib/domain/stats'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
+import { setSaves } from '@/components/workout/save-queue'
+import type { SaveSetInput } from '@/lib/services/sessions'
 import type { WorkoutSetWithExercise, WorkoutSessionWithRoutine } from '@/lib/types'
 import {
   blockKey,
@@ -23,21 +28,34 @@ import { Progress } from '@/components/ui/progress'
 import { CheckCircle2 } from 'lucide-react'
 import { checkAndUnlockAchievements } from '@/app/actions/achievements'
 import { ACHIEVEMENT_DEFS } from '@/lib/achievements'
-import { attempt } from '@/lib/result'
-import { toastFailure } from '@/lib/toast-failure'
 
 type Props = {
   session: WorkoutSessionWithRoutine
   initialSets: WorkoutSetWithExercise[]
 }
 
-function formatDuration(startIso: string, endIso: string): string {
-  const ms = new Date(endIso).getTime() - new Date(startIso).getTime()
+function formatDuration(ms: number): string {
   const totalMinutes = Math.round(ms / 60000)
   if (totalMinutes < 60) return `${totalMinutes} min`
   const h = Math.floor(totalMinutes / 60)
   const m = totalMinutes % 60
   return m > 0 ? `${h}h ${m}min` : `${h}h`
+}
+
+/** The set as it will be once a save still in the queue arrives. */
+function withPending(set: WorkoutSetWithExercise, save: SaveSetInput): WorkoutSetWithExercise {
+  const { startedAt, completion, restEndedAt } = save
+  return {
+    ...set,
+    ...(startedAt && !set.completed && { started_at: startedAt }),
+    ...(completion && {
+      completed: true,
+      actual_reps: completion.actualReps,
+      weight_kg: completion.weightKg,
+      completed_at: completion.completedAt,
+    }),
+    ...(restEndedAt && { rest_ended_at: restEndedAt }),
+  }
 }
 
 function formatDate(iso: string): string {
@@ -50,7 +68,18 @@ function formatDate(iso: string): string {
 
 export default function WorkoutClient({ session, initialSets }: Props) {
   const router = useRouter()
-  const [sets, setSets] = useState<WorkoutSetWithExercise[]>(initialSets)
+  // Coming back to the screen: what is still queued is newer than what the server sent.
+  const [sets, setSets] = useState<WorkoutSetWithExercise[]>(() =>
+    initialSets.map((set) => setSaves.pending(set.id).reduce(withPending, set)),
+  )
+  const { failed } = useSyncExternalStore(setSaves.subscribe, setSaves.snapshot, setSaves.snapshot)
+  const unsavedCount = sets.filter((s) => failed.has(s.id)).length
+  // Kept across retries, so finishing again does not move the time.
+  const finishedAt = useRef<string | null>(null)
+  const isCircuit = !!session.routines?.is_circuit
+  // One weight toggle per exercise in a circuit, per block otherwise.
+  const weightKeyOf = (set: WorkoutSetWithExercise) =>
+    isCircuit ? (set.routine_exercise_id ?? 'unknown') : blockKey(set)
   const [repOverrides, setRepOverrides] = useState<Record<string, string>>({})
   const [weightOverrides, setWeightOverrides] = useState<Record<string, string>>({})
   const [finishing, setFinishing] = useState(false)
@@ -73,137 +102,97 @@ export default function WorkoutClient({ session, initialSets }: Props) {
   }, [])
 
   const [weightExpanded, setWeightExpanded] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
-      Object.entries(
-        initialSets.reduce<Record<string, boolean>>((acc, s) => {
-          // Key by block_id so the weight toggle is shared across all sets in the same block
-          const key = s.routine_exercises?.block_id ?? s.routine_exercise_id
-          if (s.weight_kg != null && key) acc[key] = true
-          return acc
-        }, {})
-      )
-    )
+    Object.fromEntries(sets.filter((s) => s.weight_kg != null).map((s) => [weightKeyOf(s), true])),
   )
 
   function toggleWeight(key: string) {
     setWeightExpanded((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  async function startSet(setId: string) {
+  // The screen changes first; the queue gets it to the server.
+  function record(save: SaveSetInput) {
+    setSets((prev) => prev.map((s) => (s.id === save.setId ? withPending(s, save) : s)))
+    setSaves.enqueue(save)
+  }
+
+  function activate(setId: string, now: Date) {
+    setActiveSetTimes((prev) => ({ ...prev, [setId]: now }))
+    record({ setId, startedAt: now.toISOString() })
+  }
+
+  function startSet(setId: string) {
     const now = new Date()
-    const nowIso = now.toISOString()
 
     // If rest is active, end it first
     if (restState) {
-      const restEndedAt = nowIso
-      setSets((prev) =>
-        prev.map((s) => s.id === restState.afterSetId ? { ...s, rest_ended_at: restEndedAt } : s)
-      )
-      await supabase.from('workout_sets').update({ rest_ended_at: restEndedAt }).eq('id', restState.afterSetId)
+      record({ setId: restState.afterSetId, restEndedAt: now.toISOString() })
       setRestState(null)
     }
 
-    setActiveSetTimes((prev) => ({ ...prev, [setId]: now }))
-    setSets((prev) => prev.map((s) => s.id === setId ? { ...s, started_at: nowIso } : s))
-    await supabase.from('workout_sets').update({ started_at: nowIso }).eq('id', setId)
+    activate(setId, now)
   }
 
-  async function completeSet(setId: string, targetReps: number) {
+  function completeSet(setId: string, targetReps: number) {
     const set = sets.find((s) => s.id === setId)
     if (!set) return
-    const isTimed = set?.routine_exercises?.exercises?.exercise_classes?.is_timed
+    const isTimed = set.routine_exercises?.exercises.exercise_classes.is_timed
     const activeStart = activeSetTimes[setId]
     const parsed = repOverrides[setId] ? parseInt(repOverrides[setId]) : targetReps
     const actualReps = isTimed && activeStart
       ? Math.max(1, Math.floor((Date.now() - activeStart.getTime()) / 1000))
       : Math.max(1, isNaN(parsed) ? targetReps : parsed)
     const weightStr = weightOverrides[setId]
-    const weight_kg = weightStr ? parseFloat(weightStr) || null : null
-    const completedAt = new Date().toISOString()
+    const weightKg = weightStr ? parseFloat(weightStr) || null : null
 
     setActiveSetTimes((prev) => { const next = { ...prev }; delete next[setId]; return next })
-    setSets((prev) =>
-      prev.map((s) =>
-        s.id === setId
-          ? { ...s, completed: true, actual_reps: actualReps, weight_kg, completed_at: completedAt }
-          : s
-      )
-    )
-
-    const { error } = await supabase
-      .from('workout_sets')
-      .update({ completed: true, actual_reps: actualReps, weight_kg, completed_at: completedAt })
-      .eq('id', setId)
-
-    if (error) {
-      setSets((prev) =>
-        prev.map((s) =>
-          s.id === setId ? { ...s, completed: false, actual_reps: null, weight_kg: null, completed_at: null } : s
-        )
-      )
-      toast.error('Não foi possível registrar a série. Tente novamente.')
-      return
-    }
+    record({
+      setId,
+      // Sent again in case the start itself never arrived.
+      startedAt: activeStart?.toISOString(),
+      completion: { completedAt: new Date().toISOString(), actualReps, weightKg },
+    })
 
     // Start the rest timer, if the rules call for one after this set.
     const rest = restAfterSet(sets, setId, session.routines)
     if (rest) setRestState({ afterSetId: setId, startedAt: new Date(), restSeconds: rest.seconds })
   }
 
-  async function endRest(afterSetId: string) {
+  function endRest(afterSetId: string) {
     const now = new Date()
-    const nowIso = now.toISOString()
 
     setRestState(null)
-    setSets((prev) =>
-      prev.map((s) => s.id === afterSetId ? { ...s, rest_ended_at: nowIso } : s)
-    )
-    await supabase.from('workout_sets').update({ rest_ended_at: nowIso }).eq('id', afterSetId)
+    record({ setId: afterSetId, restEndedAt: now.toISOString() })
 
     // Auto-start the next set
     const next = nextSet(sets, afterSetId, isCircuit)
-    if (!next) return
-
-    setActiveSetTimes((prev) => ({ ...prev, [next.id]: now }))
-    setSets((prev) => prev.map((s) => s.id === next.id ? { ...s, started_at: nowIso } : s))
-    await supabase.from('workout_sets').update({ started_at: nowIso }).eq('id', next.id)
+    if (next) activate(next.id, now)
   }
 
   async function finishWorkout() {
     setFinishing(true)
-    const completedAt = new Date().toISOString()
-    const { error } = await supabase
-      .from('workout_sessions')
-      .update({ completed_at: completedAt })
-      .eq('id', session.id)
-    if (error) {
+
+    if (!(await setSaves.flush(sets.map((s) => s.id)))) {
       setFinishing(false)
-      toast.error('Não foi possível finalizar o treino. Tente novamente.')
+      toast.error('O treino não foi finalizado.', {
+        description: 'Há séries que ainda não foram salvas. Elas continuam aqui: tente de novo com conexão.',
+        action: { label: 'Tentar de novo', onClick: () => void finishRef.current() },
+      })
       return
     }
 
-    const { data: period } = await supabase
-      .from('routine_periods')
-      .select('*')
-      .eq('routine_id', session.routine_id)
-      .is('completed_at', null)
-      .maybeSingle()
+    const completedAt = (finishedAt.current ??= new Date().toISOString())
+    const result = await attempt(finishSession({ sessionId: session.id, completedAt }))
+    if (!result.ok) {
+      setFinishing(false)
+      toastFailure('Não foi possível finalizar o treino.', result.code, {
+        retry: () => void finishRef.current(),
+      })
+      return
+    }
 
-    if (period) {
-      const { count } = await supabase
-        .from('workout_sessions')
-        .select('*', { count: 'exact', head: true })
-        .eq('routine_id', session.routine_id)
-        .not('completed_at', 'is', null)
-        .gte('completed_at', period.started_at)
-
-      if (count !== null && count >= period.target_sessions) {
-        await supabase
-          .from('routine_periods')
-          .update({ completed_at: completedAt })
-          .eq('id', period.id)
-        toast.success(`Ciclo concluído! ${period.target_sessions} treinos completados.`)
-      }
+    const { periodCompleted } = result.data
+    if (periodCompleted) {
+      toast.success(`Ciclo concluído! ${periodCompleted.targetSessions} treinos completados.`)
     }
 
     const completedSets = sets.filter((s) => s.completed)
@@ -215,21 +204,18 @@ export default function WorkoutClient({ session, initialSets }: Props) {
         totalActiveMs += new Date(s.completed_at).getTime() - new Date(s.started_at).getTime()
       }
     }
-    const activeTime = totalActiveMs > 0 ? formatDuration(
-      new Date(Date.now() - totalActiveMs).toISOString(),
-      new Date().toISOString()
-    ) : null
 
-    const firstStartedAt = completedSets.reduce<string | null>(
-      (min, s) => (s.started_at && (min === null || s.started_at < min) ? s.started_at : min),
-      null,
-    )
+    const durationMs = sessionDurationMs(completedSets)
 
     setSummary({
       setsCompleted: completedSets.length,
-      totalReps: completedSets.reduce((acc, s) => acc + (s.actual_reps ?? 0), 0),
-      duration: formatDuration(firstStartedAt ?? session.created_at, completedAt),
-      activeTime,
+      // A timed set stores seconds in actual_reps.
+      totalReps: completedSets.reduce(
+        (acc, s) => acc + (s.routine_exercises?.exercises.exercise_classes.is_timed ? 0 : (s.actual_reps ?? 0)),
+        0,
+      ),
+      duration: durationMs === null ? '—' : formatDuration(durationMs),
+      activeTime: totalActiveMs > 0 ? formatDuration(totalActiveMs) : null,
     })
     setFinishing(false)
 
@@ -254,7 +240,11 @@ export default function WorkoutClient({ session, initialSets }: Props) {
     await checkAchievements()
   }
 
-  const isCircuit = !!session.routines?.is_circuit
+  // A toast's retry button outlives the render that made it.
+  const finishRef = useRef(finishWorkout)
+  useEffect(() => {
+    finishRef.current = finishWorkout
+  })
 
   const completedCount = sets.filter((s) => s.completed).length
   const totalCount = sets.length
@@ -278,6 +268,7 @@ export default function WorkoutClient({ session, initialSets }: Props) {
           biset={biset}
           activeStart={activeSetTimes[set.id]}
           blocked={isBlocked(set, group, activeSetIds)}
+          unsaved={failed.has(set.id)}
           weightOpen={!!weightExpanded[weightKey]}
           onToggleWeight={() => toggleWeight(weightKey)}
           weightValue={weightOverrides[set.id]}
@@ -345,7 +336,7 @@ export default function WorkoutClient({ session, initialSets }: Props) {
                 </div>
 
                 <div className="divide-y divide-border">
-                  {roundSets.map((set) => renderSet(set, roundSets, set.routine_exercise_id ?? 'unknown'))}
+                  {roundSets.map((set) => renderSet(set, roundSets, weightKeyOf(set)))}
                 </div>
               </div>
             )
@@ -353,11 +344,11 @@ export default function WorkoutClient({ session, initialSets }: Props) {
         ) : (
           // ── Standard mode: one card per block, sets inside ──────────────────
           exerciseGroups.map((exerciseSets) => {
-            const exercise = exerciseSets[0].routine_exercises.exercises
+            const exercise = exerciseSets[0].routine_exercises?.exercises
             const groupDone = exerciseSets.every((s) => s.completed)
             const key = blockKey(exerciseSets[0])
             // Header shows the class name; each set row shows its own variant
-            const className = exercise.exercise_classes.name
+            const className = exercise?.exercise_classes.name ?? 'Exercício removido'
             // Bi-set: block has paired secondary rows (superset_position 1)
             const isBiset = exerciseSets.some(isSecondary)
 
@@ -408,6 +399,21 @@ export default function WorkoutClient({ session, initialSets }: Props) {
           </Button>
         )}
       </div>
+
+      {unsavedCount > 0 && (
+        <div
+          role="alert"
+          className="fixed inset-x-4 bottom-20 z-20 mx-auto flex max-w-2xl items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-card px-4 py-3 text-sm shadow-lg md:bottom-4"
+        >
+          <p>
+            {unsavedCount === 1 ? '1 série não foi salva.' : `${unsavedCount} séries não foram salvas.`}{' '}
+            <span className="text-muted-foreground">Não feche o app.</span>
+          </p>
+          <Button size="sm" className="shrink-0" onClick={() => setSaves.retry()}>
+            Tentar de novo
+          </Button>
+        </div>
+      )}
 
       <SummaryDialog summary={summary} onClose={() => router.push('/')} />
     </>

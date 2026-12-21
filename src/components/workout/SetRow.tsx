@@ -1,9 +1,12 @@
-import { CheckCircle2, Circle } from 'lucide-react'
+import { CheckCircle2, Circle, CloudOff } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { isSecondary } from '@/lib/domain/workout'
 import { exerciseLabel, setUnit } from '@/lib/types'
 import type { WorkoutSetWithExercise } from '@/lib/types'
 import { SetTimer, TimedSetCountdown, formatSeconds } from '@/components/workout/timers'
+
+// A typo beyond what the server accepts would leave a set that can never be saved.
+const MAX_INPUT = 9999
 
 type Props = {
   set: WorkoutSetWithExercise
@@ -13,6 +16,8 @@ type Props = {
   /** Start time while the set is active. */
   activeStart: Date | undefined
   blocked: boolean
+  /** The set is done on screen but the server does not have it. */
+  unsaved: boolean
   weightOpen: boolean
   onToggleWeight: () => void
   weightValue: string | undefined
@@ -29,6 +34,7 @@ export function SetRow({
   biset,
   activeStart,
   blocked,
+  unsaved,
   weightOpen,
   onToggleWeight,
   weightValue,
@@ -38,8 +44,9 @@ export function SetRow({
   onStart,
   onComplete,
 }: Props) {
-  const exercise = set.routine_exercises.exercises
-  const isTimed = exercise.exercise_classes.is_timed
+  const exercise = set.routine_exercises?.exercises
+  const isTimed = !!exercise?.exercise_classes.is_timed
+  const targetSeconds = set.routine_exercises?.target_seconds ?? 30
   const isActive = !!activeStart
 
   const handleRowAction = () => {
@@ -49,6 +56,9 @@ export function SetRow({
   }
 
   function exerciseName() {
+    if (!exercise) {
+      return <span className="text-sm font-medium text-muted-foreground flex-1 min-w-0 truncate">Exercício removido</span>
+    }
     if (circuit) {
       const [className, variant] = exerciseLabel(exercise).split(' — ')
       return (
@@ -124,7 +134,7 @@ export function SetRow({
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const val = e.target.value
-              if (val === '' || parseFloat(val) >= 0) onWeightChange(val)
+              if (val === '' || (parseFloat(val) >= 0 && parseFloat(val) <= MAX_INPUT)) onWeightChange(val)
             }}
             disabled={set.completed}
             className={[
@@ -141,7 +151,7 @@ export function SetRow({
         <div className={circuit ? 'flex items-center gap-1.5' : 'flex items-center gap-1.5 ml-1'}>
           {activeStart ? (
             <TimedSetCountdown
-              targetSeconds={set.routine_exercises.target_seconds ?? 30}
+              targetSeconds={targetSeconds}
               startedAt={activeStart}
             />
           ) : set.completed ? (
@@ -150,7 +160,7 @@ export function SetRow({
             </span>
           ) : (
             <span className="text-sm font-mono tabular-nums text-muted-foreground">
-              {formatSeconds(set.routine_exercises.target_seconds ?? 30)}
+              {formatSeconds(targetSeconds)}
             </span>
           )}
         </div>
@@ -163,7 +173,7 @@ export function SetRow({
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const val = e.target.value
-              if (val === '' || parseInt(val) >= 1) onRepChange(val)
+              if (val === '' || (parseInt(val) >= 1 && parseInt(val) <= MAX_INPUT)) onRepChange(val)
             }}
             disabled={set.completed}
             className={[
@@ -173,6 +183,10 @@ export function SetRow({
           />
           <span className="text-sm text-muted-foreground shrink-0">{setUnit(false)}</span>
         </>
+      )}
+
+      {unsaved && (
+        <CloudOff role="img" aria-label="Série não salva" className="w-4 h-4 shrink-0 text-destructive" />
       )}
 
       {/* Live timer while active; final elapsed time after completion (rep-based only) */}
