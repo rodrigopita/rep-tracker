@@ -23,10 +23,18 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Numeric = ColumnType<number, number | string, number | string>;
 
-export type Timestamp = ColumnType<Date, Date | string, Date | string>;
+export interface AppUsers {
+  auth_user_id: string | null;
+  created_at: Generated<string>;
+  display_name: string;
+  email: string;
+  id: Generated<string>;
+  is_admin: Generated<boolean>;
+  updated_at: Generated<string>;
+}
 
 export interface ExerciseClasses {
-  created_at: Generated<Timestamp>;
+  created_at: Generated<string>;
   id: Generated<string>;
   is_timed: Generated<boolean>;
   name: string;
@@ -34,14 +42,14 @@ export interface ExerciseClasses {
 
 export interface Exercises {
   class_id: string;
-  created_at: Generated<Timestamp>;
+  created_at: Generated<string>;
   id: Generated<string>;
   variant: string;
 }
 
 export interface RoutineExercises {
   block_id: string | null;
-  deleted_at: Timestamp | null;
+  deleted_at: string | null;
   display_order: Generated<number>;
   exercise_class_id: string | null;
   exercise_id: string;
@@ -56,19 +64,19 @@ export interface RoutineExercises {
 }
 
 export interface RoutinePeriods {
-  completed_at: Timestamp | null;
-  created_at: Generated<Timestamp>;
+  completed_at: string | null;
+  created_at: Generated<string>;
   id: Generated<string>;
   routine_id: string;
-  started_at: Generated<Timestamp>;
+  started_at: Generated<string>;
   target_sessions: number;
   user_id: string;
 }
 
 export interface Routines {
-  archived_at: Timestamp | null;
+  archived_at: string | null;
   circuit_rest_seconds: number | null;
-  created_at: Generated<Timestamp>;
+  created_at: Generated<string>;
   id: Generated<string>;
   inter_exercise_rest_seconds: number | null;
   is_circuit: Generated<boolean>;
@@ -80,15 +88,15 @@ export interface Routines {
 export interface UserAchievements {
   achievement_id: string;
   achievement_key: string;
-  earned_at: Generated<Timestamp>;
+  earned_at: Generated<string>;
   id: Generated<string>;
   metadata: Generated<Json>;
   user_id: string;
 }
 
 export interface WorkoutSessions {
-  completed_at: Timestamp | null;
-  created_at: Generated<Timestamp>;
+  completed_at: string | null;
+  created_at: Generated<string>;
   date: Generated<string>;
   id: Generated<string>;
   routine_id: string;
@@ -98,18 +106,19 @@ export interface WorkoutSessions {
 export interface WorkoutSets {
   actual_reps: number | null;
   completed: Generated<boolean>;
-  completed_at: Timestamp | null;
+  completed_at: string | null;
   id: Generated<string>;
-  rest_ended_at: Timestamp | null;
+  rest_ended_at: string | null;
   routine_exercise_id: string | null;
   session_id: string;
   set_number: number;
-  started_at: Timestamp | null;
+  started_at: string | null;
   target_reps: number;
   weight_kg: Numeric | null;
 }
 
 export interface DB {
+  app_users: AppUsers;
   exercise_classes: ExerciseClasses;
   exercises: Exercises;
   routine_exercises: RoutineExercises;

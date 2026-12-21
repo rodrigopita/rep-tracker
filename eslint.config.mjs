@@ -23,6 +23,23 @@ const eslintConfig = [
       "test-results/**",
     ],
   },
+  {
+    files: ["src/**"],
+    ignores: ["src/lib/db/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["kysely", "kysely/*", "pg", "pg/*"],
+              message: "Only src/lib/db may use the driver. Import from @/lib/db.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;
