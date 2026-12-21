@@ -39,11 +39,11 @@ describe.each(['owner', 'rep_app'] as const)('exercise service as %s', (role) =>
   }
 
   /** Puts an exercise in a routine of the admin's, soft-deleted like a removed one. */
-  const useInRoutine = (exerciseId: string) =>
+  const useInRoutine = (exerciseId: string, userId = admin.userId) =>
     t.asOwner(async (trx) => {
       const routine = await trx
         .insertInto('routines')
-        .values({ name: 'R', user_id: admin.userId })
+        .values({ name: 'R', user_id: userId })
         .returning('id')
         .executeTakeFirstOrThrow()
       await trx
@@ -104,6 +104,16 @@ describe.each(['owner', 'rep_app'] as const)('exercise service as %s', (role) =>
 
     expect(await deleteVariant(admin, exerciseId)).toEqual({ ok: false, code: 'conflict' })
     expect(await deleteClass(admin, id)).toEqual({ ok: false, code: 'conflict' })
+  })
+
+  it("refuses to delete what another user's routine uses, which RLS hides from the check", async () => {
+    const { id, exerciseId } = await newClass('Ponte')
+    await useInRoutine(exerciseId, athlete.userId)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await deleteVariant(admin, exerciseId)).toEqual({ ok: false, code: 'conflict' })
+    expect(await deleteClass(admin, id)).toEqual({ ok: false, code: 'conflict' })
+    log.mockRestore()
   })
 
   it('reports unknown ids and bad input', async () => {

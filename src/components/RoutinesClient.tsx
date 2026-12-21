@@ -2,8 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
+import { setRoutineArchived } from '@/app/actions/routines'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
 import type { Routine } from '@/lib/types'
 import { routineMode } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -20,30 +21,46 @@ export default function RoutinesClient({ routines: initial, archivedRoutines: in
   const [archived, setArchived] = useState<Routine[]>(initialArchived)
   const [showArchived, setShowArchived] = useState(false)
 
-  async function archiveRoutine(id: string) {
-    const now = new Date().toISOString()
-    const previous = routines
-    const routine = routines.find((r) => r.id === id)!
-    setRoutines((prev) => prev.filter((r) => r.id !== id))
-    setArchived((prev) => [{ ...routine, archived_at: now }, ...prev])
-    const { error } = await supabase.from('routines').update({ archived_at: now }).eq('id', id)
-    if (error) {
-      setRoutines(previous)
-      setArchived((prev) => prev.filter((r) => r.id !== id))
-      toast.error('Não foi possível arquivar o treino. Tente novamente.')
+  // Both change the screen at once and put the routine back where it was if saving fails.
+  // They move only this routine, so another change in flight isn't undone with it.
+  const withRoutine = (list: Routine[], routine: Routine) => [
+    ...list.filter((r) => r.id !== routine.id),
+    routine,
+  ]
+  const byCreation = (list: Routine[]) =>
+    list.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const byArchival = (list: Routine[]) =>
+    list.sort((a, b) => b.archived_at!.localeCompare(a.archived_at!))
+
+  function showAsArchived(routine: Routine) {
+    setRoutines((prev) => prev.filter((r) => r.id !== routine.id))
+    setArchived((prev) => byArchival(withRoutine(prev, routine)))
+  }
+
+  function showAsActive(routine: Routine) {
+    setArchived((prev) => prev.filter((r) => r.id !== routine.id))
+    setRoutines((prev) => byCreation(withRoutine(prev, { ...routine, archived_at: null })))
+  }
+
+  async function archiveRoutine(routine: Routine) {
+    showAsArchived({ ...routine, archived_at: new Date().toISOString() })
+    const result = await attempt(setRoutineArchived(routine.id, true))
+    if (!result.ok) {
+      showAsActive(routine)
+      toastFailure('Não foi possível arquivar o treino.', result.code, {
+        retry: () => void archiveRoutine(routine),
+      })
     }
   }
 
-  async function unarchiveRoutine(id: string) {
-    const previous = archived
-    const routine = archived.find((r) => r.id === id)!
-    setArchived((prev) => prev.filter((r) => r.id !== id))
-    setRoutines((prev) => [...prev, { ...routine, archived_at: null }])
-    const { error } = await supabase.from('routines').update({ archived_at: null }).eq('id', id)
-    if (error) {
-      setArchived(previous)
-      setRoutines((prev) => prev.filter((r) => r.id !== id))
-      toast.error('Não foi possível restaurar o treino. Tente novamente.')
+  async function unarchiveRoutine(routine: Routine) {
+    showAsActive(routine)
+    const result = await attempt(setRoutineArchived(routine.id, false))
+    if (!result.ok) {
+      showAsArchived(routine)
+      toastFailure('Não foi possível restaurar o treino.', result.code, {
+        retry: () => void unarchiveRoutine(routine),
+      })
     }
   }
 
@@ -96,7 +113,7 @@ export default function RoutinesClient({ routines: initial, archivedRoutines: in
                   size="sm"
                   variant="ghost"
                   className="h-8 w-8 p-0 text-muted-foreground hover:text-amber-500"
-                  onClick={() => archiveRoutine(routine.id)}
+                  onClick={() => void archiveRoutine(routine)}
                   title="Arquivar treino"
                 >
                   <Archive className="w-4 h-4" />
@@ -133,7 +150,7 @@ export default function RoutinesClient({ routines: initial, archivedRoutines: in
                     size="sm"
                     variant="ghost"
                     className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground shrink-0"
-                    onClick={() => unarchiveRoutine(routine.id)}
+                    onClick={() => void unarchiveRoutine(routine)}
                     title="Restaurar treino"
                   >
                     <RotateCcw className="w-4 h-4" />

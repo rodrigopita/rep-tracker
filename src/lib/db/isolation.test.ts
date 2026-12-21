@@ -296,6 +296,7 @@ describe('the exercise library', () => {
     `update ${table} set id = id returning id`,
     `delete from ${table} returning id`,
   ]
+  // The seeded rows are used by a routine, so only what the test added can be deleted.
   const additions: Record<string, () => Row> = {
     exercise_classes: () => ({ name: 'squat' }),
     exercises: () => ({ class_id: library.classId, variant: 'wide' }),
@@ -313,8 +314,10 @@ describe('the exercise library', () => {
 
   it.each(LIBRARY_TABLES)('lets an admin write %s', async (table) => {
     await attempt(adminId, async (trx) => {
-      await insert(trx, table, additions[table]())
-      for (const query of writes(table)) expect(await run(trx, query)).toHaveLength(2)
+      const added = await insert(trx, table, additions[table]())
+      expect(await run(trx, writes(table)[0])).toHaveLength(2)
+      expect(await run(trx, `delete from ${table} where id = '${added}' returning id`))
+        .toHaveLength(1)
     })
   })
 })
