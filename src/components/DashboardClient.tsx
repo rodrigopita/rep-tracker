@@ -16,7 +16,8 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, type BarShapeProps,
 } from 'recharts'
-import { addDays, startOfWeek, today, toBrasiliaDate } from '@/lib/domain/clock'
+import { toBrasiliaDate } from '@/lib/domain/clock'
+import { currentWeek } from '@/lib/domain/stats'
 
 type ChartTooltipProps = {
   active?: boolean
@@ -61,16 +62,11 @@ export default function DashboardClient({
   sessions, summary, periodProgress, weeklyData, topExercises, timeStats, achievements,
 }: Props) {
   const weekStrip = useMemo(() => {
-    const todayStr = today()
-    const sunday = startOfWeek(todayStr)
-    const sessionDates = new Set(sessions.map((s) => s.date))
-
-    return Array.from({ length: 7 }, (_, i) => {
-      const dateStr = addDays(sunday, i)
-      const d = new Date(dateStr + 'T00:00:00')
+    return currentWeek(sessions).map((day) => {
+      const d = new Date(day.date + 'T00:00:00')
       const raw = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
       const label = raw.charAt(0).toUpperCase() + raw.slice(1, 3)
-      return { date: dateStr, label, hasSession: sessionDates.has(dateStr), isToday: dateStr === todayStr }
+      return { ...day, label }
     })
   }, [sessions])
 

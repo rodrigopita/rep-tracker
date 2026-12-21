@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { Download, ChevronLeft } from 'lucide-react'
 import { today } from '@/lib/domain/clock'
+import { volume } from '@/lib/domain/stats'
 
 // ── Shared shapes (built server-side, passed as plain data) ─────────────────────
 
@@ -173,7 +174,7 @@ export default function RoutineTablesClient({ tables }: Props) {
           table.rows.reduce((a, r) => {
             const c = table.cells[r.key]?.[s.sessionId]
             if (!c) return a
-            return a + c.values.reduce((sum, v, i) => sum + (c.isTimed ? 0 : v) * (c.weights[i] ?? 0), 0)
+            return a + volume(c.values, c.weights, c.isTimed)
           }, 0)
         )
 
