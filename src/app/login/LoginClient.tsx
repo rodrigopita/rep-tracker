@@ -1,9 +1,10 @@
 'use client'
 
+import { devSignIn } from '@/app/actions/dev-auth'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/button'
 
-export default function LoginClient() {
+export default function LoginClient({ devAuth }: { devAuth: boolean }) {
   async function handleGoogle() {
     await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -19,15 +20,23 @@ export default function LoginClient() {
           <p className="text-muted-foreground text-sm">Bem-vindo de volta</p>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full flex items-center gap-2"
-          onClick={handleGoogle}
-        >
-          <GoogleIcon />
-          Continuar com Google
-        </Button>
+        {devAuth ? (
+          <form action={devSignIn}>
+            <Button type="submit" variant="outline" className="w-full">
+              Entrar como desenvolvedor
+            </Button>
+          </form>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full flex items-center gap-2"
+            onClick={handleGoogle}
+          >
+            <GoogleIcon />
+            Continuar com Google
+          </Button>
+        )}
       </div>
     </div>
   )

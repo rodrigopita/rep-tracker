@@ -1,6 +1,7 @@
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
+import noUnusedResult from "./eslint-rules/no-unused-result.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -22,6 +23,18 @@ const eslintConfig = [
       "playwright-report/**",
       "test-results/**",
     ],
+  },
+  // Typed rules: a promise or a service/action result must not be dropped.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: __dirname },
+    },
+    plugins: { local: { rules: { "no-unused-result": noUnusedResult } } },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "local/no-unused-result": "error",
+    },
   },
   {
     files: ["src/**"],

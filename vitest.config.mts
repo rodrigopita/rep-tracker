@@ -5,7 +5,11 @@ export default defineConfig({
   // tsconfig keeps JSX as is for Next, so tests need the transform spelled out.
   oxc: { jsx: { runtime: 'automatic' } },
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // The real package throws outside React's server build.
+      'server-only': fileURLToPath(new URL('./node_modules/server-only/empty.js', import.meta.url)),
+    },
   },
   test: {
     environment: 'jsdom',
