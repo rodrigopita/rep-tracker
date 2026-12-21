@@ -89,9 +89,10 @@ export type RoutineExerciseWithExercise = RoutineExercise & {
 }
 
 export type WorkoutSetWithExercise = WorkoutSet & {
-  routine_exercises: RoutineExercise & {
+  /** Null when the link to the routine exercise was lost. */
+  routine_exercises: (RoutineExercise & {
     exercises: ExerciseWithClass
-  }
+  }) | null
 }
 
 export type WorkoutSessionWithRoutine = WorkoutSession & {

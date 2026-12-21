@@ -8,7 +8,8 @@ export function ExerciseChips({ groups }: { groups: WorkoutSetWithExercise[][] }
   // Key by each set's own class so a bi-set's secondary gets its own chip
   const classMap = new Map<string, WorkoutSetWithExercise[]>()
   for (const s of groups.flat()) {
-    const name = s.routine_exercises.exercises.exercise_classes.name
+    const name = s.routine_exercises?.exercises.exercise_classes.name
+    if (!name) continue
     if (!classMap.has(name)) classMap.set(name, [])
     classMap.get(name)!.push(s)
   }

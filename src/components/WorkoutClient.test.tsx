@@ -1,15 +1,21 @@
 // Characterization of the sequencing the athlete sees on the workout screen:
 // row order, which rows are locked, the rest after each set and what starts next.
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { checkAndUnlockAchievements } from '@/app/actions/achievements'
+import { finishSession, saveSet } from '@/app/actions/sessions'
+import { setSaves } from '@/components/workout/save-queue'
 import WorkoutClient from '@/components/WorkoutClient'
 import type { WorkoutSessionWithRoutine, WorkoutSetWithExercise } from '@/lib/types'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/app/actions/achievements', () => ({ checkAndUnlockAchievements: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({
-  supabase: { from: () => ({ update: () => ({ eq: async () => ({ error: null }) }) }) },
+vi.mock('@/app/actions/sessions', () => ({
+  saveSet: vi.fn(async () => ({ ok: true, data: null })),
+  finishSession: vi.fn(),
 }))
+
+const saved = { ok: true, data: null } as never
 
 type Row = {
   name: string
@@ -43,6 +49,8 @@ function makeSet(r: Row): WorkoutSetWithExercise {
     },
   } as unknown as WorkoutSetWithExercise
 }
+
+afterEach(() => setSaves.clear())
 
 function show(rows: Row[], routine: Partial<WorkoutSessionWithRoutine['routines']>) {
   const session = {
@@ -162,5 +170,97 @@ describe('workout screen sequencing', () => {
     expect(restShown()).toBeUndefined()
     expect(screen.queryByRole('button', { name: 'Completar série' })).toBeNull()
     expect(unlocked().map(nameOf)).toEqual(['a1'])
+  })
+})
+
+describe('workout screen saving', () => {
+  afterEach(() => {
+    setSaves.clear()
+    vi.useRealTimers()
+    vi.mocked(saveSet).mockReset().mockResolvedValue(saved)
+  })
+
+  const wait = async (ms: number) => { await act(() => vi.advanceTimersByTimeAsync(ms)) }
+
+  it('keeps a set completed when its save fails, marks it and saves it on retry', async () => {
+    vi.useFakeTimers()
+    vi.mocked(saveSet).mockRejectedValue(new Error('offline'))
+    show(padrao, {})
+
+    await click(unlocked()[0])
+    await click(screen.getByRole('button', { name: 'Completar série' }))
+    expect(screen.getByText('1 / 4 séries')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await wait(60_000)
+    expect(screen.getByRole('alert')).toHaveTextContent('1 série não foi salva.')
+    expect(screen.getByRole('img', { name: 'Série não salva' })).toBeInTheDocument()
+    expect(screen.getByText('1 / 4 séries')).toBeInTheDocument()
+
+    // Finishing says so and does not finish.
+    await click(screen.getByRole('button', { name: 'Finalizar treino' }))
+    expect(finishSession).not.toHaveBeenCalled()
+    expect(screen.getByText('1 / 4 séries')).toBeInTheDocument()
+
+    vi.mocked(saveSet).mockResolvedValue(saved)
+    await click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await wait(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('img', { name: 'Série não salva' })).toBeNull()
+    expect(vi.mocked(saveSet).mock.lastCall![0]).toMatchObject({ setId: 'a1', completion: { actualReps: 10 } })
+  })
+
+  it('shows and plays a set that lost its routine exercise', async () => {
+    const orphan = { ...makeSet({ name: 'z', set: 2, order: 3 }), routine_exercise_id: null, routine_exercises: null }
+    const session = { id: 's', date: '2026-03-10', routines: { name: 'R', is_circuit: false } }
+    for (const is_circuit of [false, true]) {
+      const { unmount } = render(
+        <WorkoutClient
+          session={{ ...session, routines: { ...session.routines, is_circuit } } as WorkoutSessionWithRoutine}
+          initialSets={[makeSet(padrao[1]), orphan]}
+        />,
+      )
+      expect(screen.getAllByText('Exercício removido').length).toBeGreaterThan(0)
+      const buttons = screen.getAllByRole('button', { name: 'Iniciar série' })
+      await click(buttons[buttons.length - 1])
+      await click(screen.getByRole('button', { name: 'Completar série' }))
+      expect(screen.getByText('1 / 2 séries')).toBeInTheDocument()
+      unmount()
+      setSaves.clear()
+    }
+  })
+
+  it('shows saved weights again in a circuit', () => {
+    const set = { ...makeSet({ name: 'a1', set: 1, order: 1, block: 'A' }), completed: true, weight_kg: 12 }
+    const session = { id: 's', date: '2026-03-10', routines: { name: 'R', is_circuit: true } }
+    render(<WorkoutClient session={session as WorkoutSessionWithRoutine} initialSets={[set]} />)
+    expect(screen.getByDisplayValue('12')).toBeInTheDocument()
+  })
+
+  it('finishes after the saves and sums up with the shared duration, without seconds as reps', async () => {
+    vi.mocked(finishSession).mockResolvedValue({
+      ok: true,
+      data: { finishedNow: true, periodCompleted: null } as never,
+    })
+    vi.mocked(checkAndUnlockAchievements).mockResolvedValue([])
+    const at = (minute: number) => `2026-03-10T10:${String(minute).padStart(2, '0')}:00.000Z`
+    const done = (name: string, order: number, timed: boolean, from: number, to: number) => {
+      const set = makeSet({ name, set: 1, order })
+      set.routine_exercises!.exercises.exercise_classes.is_timed = timed
+      return { ...set, completed: true, actual_reps: timed ? 60 : 8, started_at: at(from), completed_at: at(to) }
+    }
+    const session = { id: 's', date: '2026-03-10', routines: { name: 'R', is_circuit: false } }
+    render(
+      <WorkoutClient
+        session={session as WorkoutSessionWithRoutine}
+        initialSets={[done('a', 1, false, 0, 1), done('b', 2, true, 29, 30)]}
+      />,
+    )
+    await click(screen.getByRole('button', { name: 'Finalizar treino' }))
+
+    const card = (label: string) => within(screen.getByRole('dialog')).getByText(label).previousSibling
+    expect(card('reps')).toHaveTextContent('8')
+    expect(card('duração')).toHaveTextContent('30 min')
+    expect(card('tempo ativo')).toHaveTextContent('2 min')
   })
 })
