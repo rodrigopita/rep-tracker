@@ -11,9 +11,15 @@ export type ClassSet = {
   class_name: string
 }
 
+export type ClassSessions = {
+  class_id: string
+  class_name: string
+  /** Distinct sessions with a completed set of this class. */
+  sessions: number
+}
+
 export type HistorySnapshot = {
-  /** Completed sets, with the exercise class of each. */
-  sets: ClassSet[]
+  classes: ClassSessions[]
   hasCompletedPeriod: boolean
   weightedSetCount: number
   /** Dates of completed sessions. */
@@ -43,7 +49,7 @@ export function newlyEarnedAchievements(
 ): EarnedAchievement[] {
   const earned: EarnedAchievement[] = []
 
-  for (const [classId, { name, count }] of sessionsPerClass(history.sets)) {
+  for (const { class_id: classId, class_name: name, sessions: count } of history.classes) {
     for (const { key, threshold } of EXERCISE_TIERS) {
       if (count >= threshold) {
         earned.push({

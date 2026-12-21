@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { newlyEarnedAchievements, type HistorySnapshot } from '@/lib/domain/achievements'
+import { newlyEarnedAchievements, sessionsPerClass, type HistorySnapshot } from '@/lib/domain/achievements'
 
-const empty: HistorySnapshot = { sets: [], hasCompletedPeriod: false, weightedSetCount: 0, sessionDates: [] }
+const empty: HistorySnapshot = { classes: [], hasCompletedPeriod: false, weightedSetCount: 0, sessionDates: [] }
 
 const ids = (history: Partial<HistorySnapshot>, earned: string[] = []) =>
   newlyEarnedAchievements({ ...empty, ...history }, new Set(earned)).map((a) => a.achievement_id)
 
-const inSessions = (count: number) =>
-  Array.from({ length: count }, (_, i) => ({ session_id: `s${i}`, class_id: 'push', class_name: 'Flexão' }))
+const inSessions = (sessions: number) => [{ class_id: 'push', class_name: 'Flexão', sessions }]
 
 describe('achievements', () => {
   it('earns nothing from an empty history', () => {
@@ -28,13 +27,13 @@ describe('achievements', () => {
       ],
     ],
   ])('unlocks the %i-session tier at its threshold and not one below', (threshold, expected) => {
-    expect(ids({ sets: inSessions(threshold) })).toEqual(expected)
-    expect(ids({ sets: inSessions(threshold - 1) })).toEqual(expected.slice(0, -1))
+    expect(ids({ classes: inSessions(threshold) })).toEqual(expected)
+    expect(ids({ classes: inSessions(threshold - 1) })).toEqual(expected.slice(0, -1))
   })
 
-  it('counts sessions, not sets', () => {
-    const sets = inSessions(499)
-    expect(ids({ sets: [...sets, ...sets] })).toEqual([])
+  it('counts sessions per class, not sets', () => {
+    const set = (session_id: string) => ({ session_id, class_id: 'push', class_name: 'Flexão' })
+    expect(sessionsPerClass([set('a'), set('a'), set('b')]).get('push')).toEqual({ name: 'Flexão', count: 2 })
   })
 
   it('unlocks the first period once one is completed', () => {
@@ -54,13 +53,13 @@ describe('achievements', () => {
   })
 
   it('reports what each was earned with', () => {
-    const [tier] = newlyEarnedAchievements({ ...empty, sets: inSessions(501) }, new Set())
+    const [tier] = newlyEarnedAchievements({ ...empty, classes: inSessions(501) }, new Set())
     expect(tier.metadata).toEqual({ class_id: 'push', class_name: 'Flexão', count: '501' })
   })
 
   it('leaves out what was already earned', () => {
     expect(
-      ids({ sets: inSessions(2000), weightedSetCount: 10 }, ['exercise_sessions_500:push', 'weight_logged_10']),
+      ids({ classes: inSessions(2000), weightedSetCount: 10 }, ['exercise_sessions_500:push', 'weight_logged_10']),
     ).toEqual(['exercise_sessions_2000:push'])
   })
 })
