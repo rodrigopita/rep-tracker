@@ -1,0 +1,45 @@
+name: Setup
+description: Detects docs-only changes and, when code changed, sets up Node and installs dependencies.
+
+outputs:
+  code:
+    description: "'false' when only docs/** or *.md files changed"
+    value: ${{ steps.changes.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Detect code changes
+      id: changes
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        # On a PR, HEAD is the merge commit and its first parent is the base branch.
+        if [ "$EVENT" = pull_request ]; then
+          base='HEAD^1'
+        else
+          base="$BEFORE"
+          git fetch --no-tags --depth=1 origin "$BEFORE" || true
+        fi
+
+        # If the diff cannot be computed (new branch, force push), run everything.
+        code=true
+        if files=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$files" ]; then
+          if ! grep -qvE '^docs/|\.md$' <<<"$files"; then
+            code=false
+          fi
+        fi
+        echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-node@v4
+      if: steps.changes.outputs.code == 'true'
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+
+    - name: Install dependencies
+      if: steps.changes.outputs.code == 'true'
+      shell: bash
+      run: npm ci
