@@ -196,7 +196,8 @@ export default function RoutineTablesClient({ tables }: Props) {
               </button>
             </div>
 
-            <div className="rounded-xl border bg-card overflow-x-auto">
+            {/* isolate: the sticky cells stay below the header and the nav bar */}
+            <div className="isolate rounded-xl border bg-card overflow-x-auto">
               <table className="border-collapse text-sm">
                 <thead>
                   <tr>
