@@ -9,8 +9,11 @@ active workout with rest timers, calendar, dashboard and achievements.
 - `npm run lint`: ESLint
 - `npm run typecheck`: `tsc --noEmit`
 - `npm test`: unit tests (Vitest, single run)
-- `npm run test:e2e`: Playwright, mobile chromium and webkit
-  (first run: `npx playwright install chromium webkit`)
+- `npm run test:e2e`: needs Docker. Starts a throwaway Postgres, migrates and seeds
+  it, builds the app (overwrites `.next`) and runs Playwright on mobile chromium and
+  webkit, ignoring `.env` files. Arguments go to Playwright, after `--`
+  (`-- --project=mobile-chromium`).
+  First run: `npx playwright install --with-deps chromium webkit`
 - `npm run build`: production build (needs `NEXT_PUBLIC_SUPABASE_URL` and
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
 - `npm run db:migrate`: applies `db/migrations` to `DATABASE_URL_UNPOOLED`
