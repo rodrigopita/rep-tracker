@@ -2,14 +2,14 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
 /**
- * Creates a Supabase client for use in server components and server actions.
+ * Supabase sign-in for server components and server actions. Only `auth` is handed out:
+ * data goes through the services.
  * Reads the session from cookies; cookie writes are swallowed in server components
  * (the middleware handles session refresh).
  */
-export async function supabaseServer() {
+export async function supabaseServerAuth() {
   const cookieStore = await cookies()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return createServerClient<any>(
+  return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -28,5 +28,5 @@ export async function supabaseServer() {
         },
       },
     }
-  )
+  ).auth
 }

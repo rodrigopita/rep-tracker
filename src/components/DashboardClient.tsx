@@ -16,6 +16,8 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, type BarShapeProps,
 } from 'recharts'
+import { toBrasiliaDate } from '@/lib/domain/clock'
+import { currentWeek } from '@/lib/domain/stats'
 
 type ChartTooltipProps = {
   active?: boolean
@@ -60,20 +62,11 @@ export default function DashboardClient({
   sessions, summary, periodProgress, weeklyData, topExercises, timeStats, achievements,
 }: Props) {
   const weekStrip = useMemo(() => {
-    const now = new Date()
-    const dow = now.getDay()
-    const sunday = new Date(now)
-    sunday.setDate(now.getDate() - dow)
-    const sessionDates = new Set(sessions.map((s) => s.date))
-    const todayStr = now.toISOString().split('T')[0]
-
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(sunday)
-      d.setDate(sunday.getDate() + i)
-      const dateStr = d.toISOString().split('T')[0]
+    return currentWeek(sessions).map((day) => {
+      const d = new Date(day.date + 'T00:00:00')
       const raw = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
       const label = raw.charAt(0).toUpperCase() + raw.slice(1, 3)
-      return { date: dateStr, label, hasSession: sessionDates.has(dateStr), isToday: dateStr === todayStr }
+      return { ...day, label }
     })
   }, [sessions])
 
@@ -260,7 +253,7 @@ function AchievementsShelf({ achievements }: { achievements: UserAchievement[] }
           const def = ACHIEVEMENT_DEFS[a.achievement_key]
           if (!def) return null
           const Icon = ICON_MAP[def.icon] ?? Medal
-          const dateStr = new Date(a.earned_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+          const dateStr = new Date(toBrasiliaDate(a.earned_at) + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
           return (
             <Card key={a.id} className="border-primary/20">
               <CardContent className="py-3 px-4 flex items-center gap-3">

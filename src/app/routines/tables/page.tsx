@@ -1,62 +1,15 @@
-import { supabaseServer } from '@/lib/supabase-server'
+import { sessionDurationMs } from '@/lib/domain/stats'
+import { readTables } from '@/lib/services/reads/tables'
+import { getSessionUser } from '@/lib/session'
 import RoutineTablesClient, { type RoutineTable, type ExerciseRow, type SessionCol, type GridCell } from '@/components/RoutineTablesClient'
 
-type FetchedSet = {
-  set_number: number
-  actual_reps: number | null
-  weight_kg: number | null
-  started_at: string | null
-  completed_at: string | null
-  routine_exercise_id: string | null
-  routine_exercises: {
-    display_order: number
-    superset_position: number | null
-    block_id: string | null
-    exercises: {
-      variant: string
-      exercise_classes: { name: string; is_timed: boolean }
-    } | null
-  } | null
-}
-
-type FetchedSession = {
-  id: string
-  routine_id: string
-  date: string
-  created_at: string
-  completed_at: string | null
-  workout_sets: FetchedSet[]
-}
-
 export default async function TablesPage() {
-  const db = await supabaseServer()
-
-  const [{ data: routinesData }, { data: sessionsData }] = await Promise.all([
-    db.from('routines').select('id, name, archived_at').order('created_at'),
-    db
-      .from('workout_sessions')
-      .select(
-        'id, routine_id, date, created_at, completed_at, workout_sets(set_number, actual_reps, weight_kg, started_at, completed_at, routine_exercise_id, routine_exercises(display_order, superset_position, block_id, exercises(variant, exercise_classes(name, is_timed))))'
-      )
-      .not('completed_at', 'is', null)
-      .order('date', { ascending: false })
-      .order('created_at', { ascending: false }),
-  ])
-
-  const routines = (routinesData ?? []) as { id: string; name: string; archived_at: string | null }[]
-  const sessions = (sessionsData ?? []) as unknown as FetchedSession[]
-
-  const byRoutine = new Map<string, FetchedSession[]>()
-  for (const s of sessions) {
-    if (!byRoutine.has(s.routine_id)) byRoutine.set(s.routine_id, [])
-    byRoutine.get(s.routine_id)!.push(s)
-  }
+  const read = await readTables(await getSessionUser())
+  // Shows error.tsx. Signed-out visitors never get here: the middleware redirects them.
+  if (!read.ok) throw new Error(`Tables: ${read.code}`)
 
   const tables: RoutineTable[] = []
-  for (const routine of routines) {
-    const rSessions = byRoutine.get(routine.id) ?? []
-    if (rSessions.length === 0) continue
-
+  for (const routine of read.data) {
     let hasWeight = false
 
     // Row registry: one row per exercise block instance (block_id + superset_position),
@@ -70,32 +23,29 @@ export default async function TablesPage() {
     const cells: Record<string, Record<string, GridCell>> = {}
     const sessionCols: SessionCol[] = []
 
-    for (const session of rSessions) {
-      let minStart: number | null = null
-      let maxEnd: number | null = null
-
+    for (const session of routine.sessions) {
       // group this session's sets by row key
       const bySet = new Map<string, { setNumber: number; value: number; weight: number | null; dur: number | null }[]>()
-      for (const set of session.workout_sets) {
-        const re = set.routine_exercises
-        if (!re || !re.exercises) continue
-        const pos = re.superset_position ?? 0
+      for (const set of session.sets) {
+        const re = set.exercise
+        if (!re) continue
+        const pos = re.superset_position
         const blockId = re.block_id ?? set.routine_exercise_id ?? 'unknown'
         const rowKey = `${blockId}:${pos}`
-        const isTimed = re.exercises.exercise_classes.is_timed
+        const isTimed = re.isTimed
         if (set.weight_kg != null) hasWeight = true
 
         const meta = rowMeta.get(rowKey)
         if (!meta) {
           rowMeta.set(rowKey, {
-            className: re.exercises.exercise_classes.name,
-            variants: new Set([re.exercises.variant]),
+            className: re.className,
+            variants: new Set([re.variant]),
             isTimed,
-            order: (re.display_order ?? 0) * 10 + pos,
+            order: re.display_order * 10 + pos,
             supersetPosition: pos,
           })
         } else {
-          meta.variants.add(re.exercises.variant)
+          meta.variants.add(re.variant)
         }
 
         const value = set.actual_reps ?? 0 // reps (rep-based) or seconds (timed)
@@ -106,15 +56,6 @@ export default async function TablesPage() {
             : null
         if (!bySet.has(rowKey)) bySet.set(rowKey, [])
         bySet.get(rowKey)!.push({ setNumber: set.set_number, value, weight: set.weight_kg, dur })
-
-        if (set.started_at) {
-          const t = new Date(set.started_at).getTime()
-          if (minStart === null || t < minStart) minStart = t
-        }
-        if (set.completed_at) {
-          const t = new Date(set.completed_at).getTime()
-          if (maxEnd === null || t > maxEnd) maxEnd = t
-        }
       }
 
       for (const [rowKey, list] of bySet) {
@@ -128,8 +69,8 @@ export default async function TablesPage() {
         }
       }
 
-      const durationSec =
-        minStart !== null && maxEnd !== null && maxEnd > minStart ? Math.round((maxEnd - minStart) / 1000) : null
+      const durationMs = sessionDurationMs(session.sets)
+      const durationSec = durationMs === null ? null : Math.round(durationMs / 1000)
       sessionCols.push({ sessionId: session.id, date: session.date, durationSec })
     }
 

@@ -1,7 +1,9 @@
-import { supabaseServer } from '@/lib/supabase-server'
-import { ACHIEVEMENT_DEFS, EXERCISE_TIERS, type AchievementKey, type UserAchievement } from '@/lib/achievements'
+import { ACHIEVEMENT_DEFS, EXERCISE_TIERS, type AchievementKey } from '@/lib/achievements'
 import { Card, CardContent } from '@/components/ui/card'
 import { Medal, Star, Trophy, Crown, Target, Dumbbell, Flame, Lock, type LucideProps } from 'lucide-react'
+import { toBrasiliaDate } from '@/lib/domain/clock'
+import { readAchievements } from '@/lib/services/reads/achievements'
+import { getSessionUser } from '@/lib/session'
 
 type IconComponent = React.FC<LucideProps>
 const ICON_MAP: Record<string, IconComponent> = {
@@ -11,44 +13,17 @@ const ICON_MAP: Record<string, IconComponent> = {
 const GLOBAL_KEYS: AchievementKey[] = ['streak_5', 'first_period_completed', 'weight_logged_10']
 
 export default async function AchievementsPage() {
-  const db = await supabaseServer()
+  const read = await readAchievements(await getSessionUser())
+  // Shows error.tsx. Signed-out visitors never get here: the middleware redirects them.
+  if (!read.ok) throw new Error(`Achievements: ${read.code}`)
+  const { achievements, classes } = read.data
 
-  const [{ data: achievementsData }, { data: classSessions }, { data: allClasses }] = await Promise.all([
-    db.from('user_achievements').select('*').order('earned_at', { ascending: false }),
-    db
-      .from('workout_sets')
-      .select(`
-        session_id,
-        routine_exercises!inner(
-          exercises!inner(
-            exercise_classes!inner(id, name)
-          )
-        )
-      `)
-      .eq('completed', true)
-      .not('routine_exercise_id', 'is', null),
-    db.from('exercise_classes').select('id, name').order('name'),
-  ])
-
-  const achievements = (achievementsData ?? []) as UserAchievement[]
   const earnedById = new Map(achievements.map((a) => [a.achievement_id, a]))
-
-  // Compute distinct set count per exercise class
-  const sessionSets = new Map<string, Set<string>>()
-  for (const row of classSessions ?? []) {
-    const re = row.routine_exercises as unknown as {
-      exercises: { exercise_classes: { id: string; name: string } }
-    }
-    const cls = re?.exercises?.exercise_classes
-    if (!cls) continue
-    if (!sessionSets.has(cls.id)) sessionSets.set(cls.id, new Set())
-    sessionSets.get(cls.id)!.add(row.session_id)
-  }
 
   // Build locked exercise milestone rows: all classes × all tiers not yet earned
   const lockedExerciseRows: { classId: string; className: string; key: AchievementKey; threshold: number; current: number }[] = []
-  for (const cls of allClasses ?? []) {
-    const current = sessionSets.get(cls.id)?.size ?? 0
+  for (const cls of classes) {
+    const current = cls.sessions
     for (const { key, threshold } of EXERCISE_TIERS) {
       const achievementId = `${key}:${cls.id}`
       if (!earnedById.has(achievementId)) {
@@ -76,7 +51,7 @@ export default async function AchievementsPage() {
               const def = ACHIEVEMENT_DEFS[a.achievement_key]
               if (!def) return null
               const Icon = ICON_MAP[def.icon] ?? Medal
-              const dateStr = new Date(a.earned_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+              const dateStr = new Date(toBrasiliaDate(a.earned_at) + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
               return (
                 <Card key={a.id} className="border-primary/20">
                   <CardContent className="py-3 px-4 flex items-center gap-3">

@@ -1,10 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
-import { todayBRT } from '@/lib/utils'
+import { getStartPlan, startSession as createSession } from '@/app/actions/sessions'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
+import { today } from '@/lib/domain/clock'
 import type { Routine, RoutinePeriod, WorkoutSession } from '@/lib/types'
 import { routineMode } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -25,67 +26,56 @@ function getGreeting() {
   return 'Boa noite'
 }
 
+const noSubscribe = () => () => {}
+
 export default function HomeClient({ routines, activeSessions, periods, sessionCounts }: Props) {
   const router = useRouter()
   const [starting, setStarting] = useState<string | null>(null)
+  // The hour is the phone's, which the server render cannot know.
+  const greeting = useSyncExternalStore(noSubscribe, getGreeting, () => 'Olá')
+  // Ids of starts not yet confirmed: a retry after a lost response reuses them.
+  const attempts = useRef(new Map<string, { sessionId: string; sets: Map<string, string> }>())
 
   async function startSession(routineId: string) {
     setStarting(routineId)
-    const { data: { user } } = await supabase.auth.getUser()
-    const { data, error } = await supabase
-      .from('workout_sessions')
-      .insert({ routine_id: routineId, date: todayBRT(), user_id: user?.id })
-      .select()
-      .single()
 
-    if (error || !data) {
+    const failed = (code: Parameters<typeof toastFailure>[1]) => {
       setStarting(null)
-      toast.error('Não foi possível iniciar o treino. Tente novamente.')
-      return
+      toastFailure('Não foi possível iniciar o treino.', code, {
+        retry: () => void startSession(routineId),
+        conflict: 'O treino mudou. Toque em Iniciar de novo.',
+      })
     }
 
-    // Fetch per-set rows (set_number IS NOT NULL), ordered by block display_order then set_number
-    const { data: reData, error: reError } = await supabase
-      .from('routine_exercises')
-      .select('*')
-      .eq('routine_id', routineId)
-      .is('deleted_at', null)
-      .not('set_number', 'is', null)
-      .order('display_order')
-      .order('set_number')
-      .order('superset_position')
+    const plan = await attempt(getStartPlan(routineId))
+    if (!plan.ok) return failed(plan.code)
 
-    if (reError) {
-      await supabase.from('workout_sessions').delete().eq('id', data.id)
-      setStarting(null)
-      toast.error('Não foi possível carregar os exercícios do treino.')
-      return
+    const ids = attempts.current.get(routineId) ?? { sessionId: crypto.randomUUID(), sets: new Map() }
+    attempts.current.set(routineId, ids)
+    const sets = plan.data.routineExerciseIds.map((routineExerciseId) => {
+      const id = ids.sets.get(routineExerciseId) ?? crypto.randomUUID()
+      ids.sets.set(routineExerciseId, id)
+      return { id, routineExerciseId }
+    })
+
+    const result = await attempt(
+      createSession({ sessionId: ids.sessionId, routineId, date: today(), sets }),
+    )
+    if (!result.ok) {
+      // New ids next time, unless the call may have gone through.
+      if (result.code !== 'unavailable') attempts.current.delete(routineId)
+      if (result.code === 'conflict') router.refresh()
+      return failed(result.code)
     }
 
-    if (reData && reData.length > 0) {
-      // One workout_set per routine_exercise row — no expansion needed
-      const { error: setsError } = await supabase.from('workout_sets').insert(
-        reData.map((re) => ({
-          session_id: data.id,
-          routine_exercise_id: re.id,
-          set_number: re.set_number,
-          target_reps: re.target_reps,
-        }))
-      )
-      if (setsError) {
-        await supabase.from('workout_sessions').delete().eq('id', data.id)
-        setStarting(null)
-        toast.error('Não foi possível criar as séries do treino.')
-        return
-      }
-    }
-    router.push(`/workout/${data.id}`)
+    attempts.current.delete(routineId)
+    router.push(`/workout/${result.data.id}`)
   }
 
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">{getGreeting()}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{greeting}</h1>
         <p className="text-muted-foreground mt-1">Escolha um treino para começar</p>
       </div>
 

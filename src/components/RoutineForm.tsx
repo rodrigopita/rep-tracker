@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { supabase } from '@/lib/supabase'
+import { saveRoutine } from '@/app/actions/routines'
+import { attempt } from '@/lib/result'
+import { toastFailure } from '@/lib/toast-failure'
 import type { ExerciseWithClass } from '@/lib/types'
 import { routineMode, setUnit } from '@/lib/types'
 import { normalize } from '@/lib/utils'
@@ -86,6 +88,7 @@ export type RoutineFormInitialData = {
 type Props = {
   routineId?: string
   allExercises: ExerciseWithClass[]
+  isAdmin: boolean
   initialData?: RoutineFormInitialData
 }
 
@@ -544,7 +547,7 @@ function SortableBlock({
 
 // ── Main form ─────────────────────────────────────────────────────────────────
 
-export default function RoutineForm({ routineId, allExercises, initialData }: Props) {
+export default function RoutineForm({ routineId, allExercises, isAdmin, initialData }: Props) {
   const router = useRouter()
   const [name, setName] = useState(initialData?.name ?? '')
   const [blocks, setBlocks] = useState<BlockDraft[]>(initialData?.blocks ?? [])
@@ -564,21 +567,25 @@ export default function RoutineForm({ routineId, allExercises, initialData }: Pr
   const [interExerciseRestSeconds, setInterExerciseRestSeconds] = useState<number | null>(initialData?.interExerciseRestSeconds ?? null)
   const [roundRestSeconds, setRoundRestSeconds] = useState<number | null>(initialData?.roundRestSeconds ?? null)
   const [circuitRestSeconds, setCircuitRestSeconds] = useState<number | null>(initialData?.circuitRestSeconds ?? null)
-  const exercises = allExercises
+  // Variants of classes typed into the picker; they are stored when the routine is saved.
+  const [newExercises, setNewExercises] = useState<ExerciseWithClass[]>([])
+  const exercises = [...allExercises, ...newExercises]
   const [search, setSearch] = useState('')
   const [showPicker, setShowPicker] = useState(false)
   const [saving, setSaving] = useState(false)
   const [targetSessions, setTargetSessions] = useState<string>('')
 
-  // Track which routine_exercise IDs existed at load time so we can soft-delete removed ones
-  // (includes both main and paired secondary rows of bi-sets)
-  const initialSetIds = useRef<Set<string>>(
-    new Set(
-      initialData?.blocks.flatMap((b) =>
-        b.setRows.flatMap((r) => [r.id, r.secondaryId].filter(Boolean) as string[])
-      ) ?? []
-    )
-  )
+  // Ids are made here so that sending the same draft twice can't create anything twice.
+  // Sets and blocks use their draftId; a new bi-set row gets its own, kept by set.
+  const [newRoutineId] = useState(() => crypto.randomUUID())
+  const secondaryIds = useRef(new Map<string, string>())
+  function secondaryIdFor(setDraftId: string) {
+    const existing = secondaryIds.current.get(setDraftId)
+    if (existing) return existing
+    const created = crypto.randomUUID()
+    secondaryIds.current.set(setDraftId, created)
+    return created
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -654,7 +661,10 @@ export default function RoutineForm({ routineId, allExercises, initialData }: Pr
     }))
   }
 
-  function addBlock(classInfo: { classId: string; className: string; isTimed: boolean }) {
+  function addBlock(
+    classInfo: { classId: string; className: string; isTimed: boolean },
+    variant: { id: string; variant: string } = { id: '', variant: '' },
+  ) {
     setBlocks((prev) => [
       ...prev,
       {
@@ -667,31 +677,30 @@ export default function RoutineForm({ routineId, allExercises, initialData }: Pr
         restSeconds: null,
         displayOrder: prev.length,
         setRows: isCircuit
-          ? Array.from({ length: rounds }, () => ({ draftId: crypto.randomUUID(), exerciseId: '', variantLabel: '' }))
-          : [{ draftId: crypto.randomUUID(), exerciseId: '', variantLabel: '' }],
+          ? Array.from({ length: rounds }, () => ({ draftId: crypto.randomUUID(), exerciseId: variant.id, variantLabel: variant.variant }))
+          : [{ draftId: crypto.randomUUID(), exerciseId: variant.id, variantLabel: variant.variant }],
       },
     ])
     setSearch('')
     setShowPicker(false)
   }
 
-  async function createAndAdd() {
+  function createAndAdd() {
     const trimmed = search.trim()
     if (!trimmed) return
+    if (!isAdmin) { toast.error('Não foi possível criar a classe de exercício.'); return }
 
-    let { data: classData } = await supabase
-      .from('exercise_classes')
-      .select('*')
-      .ilike('name', trimmed)
-      .single()
-    if (!classData) {
-      const res = await supabase.from('exercise_classes').insert({ name: trimmed }).select().single()
-      if (res.error) { toast.error('Não foi possível criar a classe de exercício.'); return }
-      classData = res.data
+    const classId = crypto.randomUUID()
+    const createdAt = new Date().toISOString()
+    const exercise: ExerciseWithClass = {
+      id: crypto.randomUUID(),
+      class_id: classId,
+      variant: 'Padrão',
+      created_at: createdAt,
+      exercise_classes: { id: classId, name: trimmed, is_timed: false, created_at: createdAt },
     }
-    if (!classData) return
-
-    addBlock({ classId: classData.id, className: classData.name, isTimed: classData.is_timed ?? false })
+    setNewExercises((prev) => [...prev, exercise])
+    addBlock({ classId, className: trimmed, isTimed: false }, exercise)
   }
 
   function updateConfig(blockIndex: number, field: 'targetReps' | 'restSeconds' | 'targetSeconds', value: number | null) {
@@ -840,109 +849,60 @@ export default function RoutineForm({ routineId, allExercises, initialData }: Pr
     }
     setSaving(true)
 
-    let rid = routineId
-    if (rid) {
-      const { error } = await supabase.from('routines').update({ name, is_circuit: isCircuit, inter_exercise_rest_seconds: interExerciseRestSeconds ?? null, round_rest_seconds: roundRestSeconds ?? null, circuit_rest_seconds: circuitRestSeconds ?? null }).eq('id', rid)
-      if (error) { toast.error('Não foi possível atualizar o treino.'); setSaving(false); return }
-    } else {
-      const { data: { user } } = await supabase.auth.getUser()
-      const { data, error } = await supabase.from('routines').insert({ name, is_circuit: isCircuit, inter_exercise_rest_seconds: interExerciseRestSeconds ?? null, round_rest_seconds: roundRestSeconds ?? null, circuit_rest_seconds: circuitRestSeconds ?? null, user_id: user?.id }).select().single()
-      if (error) { toast.error('Não foi possível criar o treino.'); setSaving(false); return }
-      rid = data?.id
-    }
-    if (!rid) { setSaving(false); return }
-
-    // Create period for new routines if target_sessions is set
-    if (!routineId) {
-      const ts = parseInt(targetSessions)
-      if (!isNaN(ts) && ts > 0) {
-        const { data: { user } } = await supabase.auth.getUser()
-        await supabase.from('routine_periods').insert({ routine_id: rid, user_id: user?.id, target_sessions: ts })
-      }
-    }
-
-    // Collect all current routine_exercise IDs still present in the form
-    // (both main and paired secondary rows of bi-sets)
-    const keptIds = new Set(
-      blocks.flatMap((b) => b.setRows.flatMap((r) => [r.id, r.secondaryId].filter(Boolean) as string[]))
-    )
-    const deletedIds = [...initialSetIds.current].filter((id) => !keptIds.has(id))
-
-    // Soft-delete removed rows
-    if (deletedIds.length > 0) {
-      const { error } = await supabase.from('routine_exercises')
-        .update({ deleted_at: new Date().toISOString() })
-        .in('id', deletedIds)
-      if (error) { toast.error('Não foi possível salvar os exercícios.'); setSaving(false); return }
-    }
-
-    // Build the flat list of routine_exercise rows to upsert/insert.
-    // Each set produces one main row (superset_position 0) and, for bi-sets,
-    // one paired secondary row (superset_position 1) sharing the same block_id.
-    type Row = { id?: string; payload: Record<string, unknown> }
-    const rows: Row[] = []
-    for (const block of blocks) {
-      // For new blocks (no blockId) we generate a stable block_id now
-      const blockId = block.blockId ?? crypto.randomUUID()
-
-      block.setRows.forEach((r, idx) => {
-        const setNumber = idx + 1
-        rows.push({
-          id: r.id,
-          payload: {
-            routine_id: rid!,
-            exercise_id: r.exerciseId,
-            exercise_class_id: block.classId,
-            block_id: blockId,
-            set_number: setNumber,
-            superset_position: 0,
-            sets: block.setRows.length,
-            target_reps: block.targetReps,
-            target_seconds: block.targetSeconds ?? null,
-            rest_seconds: block.restSeconds ?? null,
-            display_order: block.displayOrder,
-          },
-        })
-        if (block.secondary) {
-          rows.push({
-            id: r.secondaryId,
-            payload: {
-              routine_id: rid!,
-              exercise_id: r.secondaryExerciseId!,
-              exercise_class_id: block.secondary.classId,
-              block_id: blockId,
-              set_number: setNumber,
-              superset_position: 1,
-              sets: block.setRows.length,
-              target_reps: block.secondary.targetReps,
-              target_seconds: block.secondary.targetSeconds ?? null,
-              rest_seconds: block.restSeconds ?? null,
-              display_order: block.displayOrder,
-            },
-          })
-        }
-      })
-    }
-
-    const existingRows = rows.filter((r) => r.id)
-    const newRows = rows.filter((r) => !r.id)
-
-    if (existingRows.length > 0) {
-      const { error } = await supabase.from('routine_exercises').upsert(
-        existingRows.map((r) => ({ id: r.id!, ...r.payload, deleted_at: null }))
+    const sessions = parseInt(targetSessions)
+    const result = await attempt(saveRoutine({
+      routineId: routineId ?? newRoutineId,
+      isNew: !routineId,
+      name,
+      isCircuit,
+      interExerciseRestSeconds,
+      roundRestSeconds,
+      circuitRestSeconds,
+      targetSessions: !routineId && sessions > 0 ? sessions : null,
+      newClasses: newExercises.map((e) => ({
+        id: e.class_id,
+        name: e.exercise_classes.name,
+        variant: { id: e.id, name: e.variant },
+      })),
+      blocks: blocks.map((b) => ({
+        blockId: b.blockId ?? b.draftId,
+        classId: b.classId,
+        targetReps: b.targetReps,
+        targetSeconds: b.targetSeconds,
+        restSeconds: b.restSeconds,
+        secondary: b.secondary && {
+          classId: b.secondary.classId,
+          targetReps: b.secondary.targetReps,
+          targetSeconds: b.secondary.targetSeconds,
+        },
+        sets: b.setRows.map((r) => ({
+          id: r.id ?? r.draftId,
+          exerciseId: r.exerciseId,
+          ...(b.secondary && {
+            secondaryId: r.secondaryId ?? secondaryIdFor(r.draftId),
+            secondaryExerciseId: r.secondaryExerciseId,
+          }),
+        })),
+      })),
+    }))
+    if (!result.ok) {
+      setSaving(false)
+      toastFailure(
+        routineId ? 'Não foi possível atualizar o treino.' : 'Não foi possível criar o treino.',
+        result.code,
+        // Retries what is on screen then, which may have changed since this attempt.
+        { retry: () => void latestSave.current(), conflict: 'O treino mudou. Atualize a página.' },
       )
-      if (error) { toast.error('Não foi possível salvar os exercícios.'); setSaving(false); return }
-    }
-
-    if (newRows.length > 0) {
-      const { error } = await supabase.from('routine_exercises').insert(
-        newRows.map((r) => r.payload)
-      )
-      if (error) { toast.error('Não foi possível salvar os exercícios.'); setSaving(false); return }
+      return
     }
 
     router.push('/routines')
   }
+
+  const latestSave = useRef(save)
+  useEffect(() => {
+    latestSave.current = save
+  })
 
   return (
     <div className="space-y-6">
@@ -1172,7 +1132,7 @@ export default function RoutineForm({ routineId, allExercises, initialData }: Pr
       </div>
 
       <div className="flex gap-2 flex-wrap">
-        <Button onClick={save} disabled={saving || !name.trim()}>
+        <Button onClick={() => void save()} disabled={saving || !name.trim()}>
           {saving ? 'Salvando…' : 'Salvar treino'}
         </Button>
         <Button variant="outline" onClick={() => router.push('/routines')}>Cancelar</Button>

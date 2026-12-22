@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronsUpDown, ChevronsDownUp } from 'lucide-react'
 import type { CalendarSession } from '@/lib/types'
-import { todayBRT } from '@/lib/utils'
+import { today } from '@/lib/domain/clock'
 
 type Props = { sessions: CalendarSession[] }
 
@@ -14,7 +14,7 @@ const MONTHS_PT = [
 ]
 
 export default function CalendarClient({ sessions }: Props) {
-  const todayStr = todayBRT()
+  const todayStr = today()
   const [todayYear, todayMonth] = todayStr.split('-').map(Number)
   const [year, setYear] = useState(todayYear)
   const [month, setMonth] = useState(todayMonth - 1)  // month is 0-indexed
