@@ -153,6 +153,6 @@ The client-side router cache is configured with `staleTimes.dynamic = 30` in `ne
 
 - **Branch strategy:** `feat/<name>` off `main`; PRs require CI to pass before merge
 - **CI:** GitHub Actions (`.github/workflows/ci.yml`) runs `npm run build` on every PR to `main`
-- **Vercel:** auto-deploys `main` on merge; `preferredRegion = 'gru1'` (set in `src/app/layout.tsx`) co-locates functions with the Supabase database in São Paulo
+- **Vercel:** auto-deploys `main` on merge; `regions: ["gru1"]` in `vercel.json` co-locates functions with the Supabase database in São Paulo
 - **Secrets required in GitHub Actions:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - **Secrets required in Vercel:** same as above, plus `ADMIN_USER_ID`
